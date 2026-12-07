@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>政务公文智能体 · 原型</title>
+<style>
+:root{
+  --paper:#f5f2ea; --paper-2:#fcfaf5; --paper-3:#efeadd;
+  --ink:#1a2a3a; --ink-2:#3c4e62; --muted:#71808f;
+  --line:#dcd5c8; --line-2:#e9e3d6;
+  --navy:#14304a; --navy-2:#0e2438; --navy-3:#1d4363;
+  --red:#a8322d; --red-2:#c2413a; --gold:#8f7446;
+  --ok:#2f6b4f; --warn:#a66a1f; --info:#2c5c86;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","SimSun",serif;
+  --sans:"Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --shadow:0 1px 2px rgba(20,48,74,.05),0 10px 30px rgba(20,48,74,.06);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:var(--sans);color:var(--ink);background:var(--paper);font-size:14px;line-height:1.6;
+  background-image:radial-gradient(circle at 12% 0%,rgba(168,50,45,.04),transparent 42%),
+  repeating-linear-gradient(0deg,rgba(20,48,74,.012) 0 1px,transparent 1px 4px);}
+.hidden{display:none!important}
+button{font-family:inherit}
+::selection{background:rgba(168,50,45,.18)}
+
+/* ============ 登录 ============ */
+.login{display:grid;grid-template-columns:360px 1fr;min-height:100vh}
+.login-brand{position:relative;overflow:hidden;display:flex;flex-direction:column;
+  background:linear-gradient(155deg,#16344f,#0b1f30 70%);color:#e7eef5;padding:44px 38px}
+.login-brand::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+  background-size:40px 40px;mask-image:radial-gradient(circle at 28% 18%,#000,transparent 72%)}
+.login-brand::after{content:"";position:absolute;right:-120px;bottom:-140px;width:420px;height:420px;border-radius:50%;
+  background:radial-gradient(circle,rgba(168,50,45,.28),transparent 65%)}
+.seal{width:54px;height:54px;background:var(--red);color:#fff;display:grid;place-items:center;
+  font-family:var(--serif);font-size:28px;font-weight:700;border-radius:6px;position:relative;z-index:1;
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.28),0 8px 24px rgba(0,0,0,.25)}
+.login-brand h1{font-family:var(--serif);font-size:30px;letter-spacing:1.5px;margin:24px 0 8px;position:relative;z-index:1}
+.login-brand .sub{font-size:13px;letter-spacing:1.5px;color:#9fb3c6;position:relative;z-index:1}
+.brand-foot{margin-top:auto;position:relative;z-index:1;font-size:12px;color:#7e93a6;letter-spacing:1px;padding-top:40px}
+.login-panel{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:56px 80px;background:var(--paper-2)}
+.login-panel h2{font-family:var(--serif);font-size:26px;margin:0 0 8px;letter-spacing:1px;text-align:center}
+.login-panel .hint{color:var(--muted);font-size:13px;margin:0 0 30px;max-width:520px;text-align:center}
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:760px;width:100%}
+.role-card{text-align:left;border:1px solid var(--line);background:var(--paper-2);
+  padding:18px 18px 16px;border-radius:6px;cursor:pointer;transition:.2s;position:relative;overflow:hidden}
+.role-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:transparent;transition:.2s}
+.role-card:hover{border-color:var(--red);transform:translateY(-2px);box-shadow:var(--shadow);background:#fff}
+.role-card:hover::before{background:var(--red)}
+.rc-title{font-family:var(--serif);font-size:18px;font-weight:700;margin-bottom:4px}
+.rc-meta{font-size:12px;color:var(--muted);margin-bottom:10px}
+.rc-desc{font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.role-card .rc-lv{position:absolute;top:14px;right:14px;font-size:11px;color:var(--gold);border:1px solid rgba(143,116,70,.4);padding:1px 7px;border-radius:2px}
+.login-note{margin-top:26px;font-size:12px;color:var(--muted);border-top:1px dashed var(--line);padding-top:16px;text-align:center;width:100%;max-width:760px}
+
+/* ============ 应用骨架 ============ */
+.app{display:flex;min-height:100vh}
+.sidebar{width:264px;position:fixed;inset:0 auto 0 0;z-index:20;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#14304a,#0c2031);color:#c3d0dc}
+.brand-row{display:flex;align-items:center;gap:12px;padding:22px 20px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-seal{width:38px;height:38px;background:var(--red);color:#fff;display:grid;place-items:center;
+  border-radius:5px;font-family:var(--serif);font-weight:700;font-size:20px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
+.brand-text b{font-family:var(--serif);font-size:16px;letter-spacing:1.5px;color:#fff;display:block;line-height:1.3}
+.brand-text small{font-size:10.5px;letter-spacing:1.5px;color:#8299ac}
+.nav{flex:1;overflow-y:auto;padding:10px 0 16px}
+.nav-group{padding:16px 20px 6px;font-size:10.5px;letter-spacing:2px;color:#6a8093}
+.nav-item{display:flex;align-items:center;gap:11px;padding:9px 20px;border-left:3px solid transparent;
+  cursor:pointer;font-size:13.5px;color:#b6c5d2;transition:.16s;user-select:none}
+.nav-item:hover{background:rgba(255,255,255,.055);color:#fff}
+.nav-item.active{background:linear-gradient(90deg,rgba(168,50,45,.24),rgba(168,50,45,.03));border-left-color:var(--red-2);color:#fff;font-weight:600}
+.nav-item .ico{width:17px;text-align:center;opacity:.85;font-size:13px}
+.side-foot{border-top:1px solid rgba(255,255,255,.08);padding:14px 16px 16px}
+.user-chip{display:flex;align-items:center;gap:10px}
+.avatar{width:34px;height:34px;border-radius:50%;background:#24496b;color:#fff;display:grid;place-items:center;
+  font-family:var(--serif);font-weight:700;font-size:15px;flex:0 0 auto}
+.user-chip .u-name{color:#fff;font-size:13px;font-weight:600;line-height:1.3}
+.user-chip .u-role{font-size:11px;color:#8299ac}
+.logout{margin-top:12px;width:100%;padding:7px;background:transparent;border:1px solid rgba(255,255,255,.18);
+  color:#b6c5d2;border-radius:4px;font-size:12px;cursor:pointer;transition:.16s}
+.logout:hover{background:rgba(255,255,255,.08);color:#fff}
+
+.main{margin-left:264px;flex:1;min-width:0;display:flex;flex-direction:column;min-height:100vh}
+.topbar{height:62px;position:sticky;top:0;z-index:15;display:flex;align-items:center;justify-content:space-between;
+  padding:0 30px;background:rgba(252,250,245,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.crumb{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+.crumb b{font-family:var(--serif);font-size:17px;color:var(--ink);font-weight:700;letter-spacing:.5px}
+.top-actions{display:flex;align-items:center;gap:12px}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;font-size:12px;
+  border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2);cursor:pointer;transition:.16s}
+.pill:hover{border-color:var(--muted)}
+.dot-status{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill.degraded .dot-status{background:var(--warn)}
+.role-tag{font-size:12px;color:var(--ink-2);border:1px solid var(--line);padding:4px 10px;border-radius:3px;background:var(--paper-2)}
+.degraded-bar{display:flex;align-items:center;gap:10px;padding:9px 30px;font-size:12.5px;
+  background:linear-gradient(90deg,#f7ecd9,#faf3e6);border-bottom:1px solid #e6d3ac;color:#7d5716}
+.degraded-bar b{color:#9a6418}
+.content{padding:26px 32px 64px;width:100%;max-width:1400px;margin:0 auto}
+.view{animation:viewIn .32s ease both}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* ============ 通用组件 ============ */
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.page-head h2{font-family:var(--serif);font-size:24px;margin:0;letter-spacing:1px}
+.page-head p{margin:5px 0 0;color:var(--muted);font-size:13px}
+.card{background:var(--paper-2);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow)}
+.card-pad{padding:20px 22px}
+.card-title{font-family:var(--serif);font-size:16px;font-weight:700;margin:0 0 14px;display:flex;align-items:center;gap:9px}
+.card-title .bar{width:3px;height:15px;background:var(--red);border-radius:1px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border-radius:4px;
+  font-size:13px;cursor:pointer;border:1px solid transparent;transition:.16s;white-space:nowrap}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--navy);color:#fff}
+.btn-primary:hover{background:var(--navy-3)}
+.btn-red{background:var(--red);color:#fff}
+.btn-red:hover{background:var(--red-2)}
+.btn-ghost{background:var(--paper-2);border-color:var(--line);color:var(--ink-2)}
+.btn-ghost:hover{border-color:var(--muted);background:#fff}
+.btn-sm{padding:5px 11px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.input,.select,.textarea{font-family:inherit;font-size:13.5px;color:var(--ink);background:#fff;
+  border:1px solid var(--line);border-radius:4px;padding:9px 12px;outline:none;transition:.16s;width:100%}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--navy-3);box-shadow:0 0 0 3px rgba(29,67,99,.1)}
+.textarea{resize:vertical;line-height:1.65}
+label.fld{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:6px;font-weight:600}
+
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:3px;font-size:11.5px;font-weight:600;line-height:1.7}
+.lv1{background:#e4efe8;color:#2f6b4f}
+.lv2{background:#e4edf5;color:#2c5c86}
+.lv3{background:#f7ecd8;color:#9a6418}
+.lv4{background:#f5e1df;color:#a8322d}
+.st-ok{background:#e4efe8;color:#2f6b4f}
+.st-run{background:#e4edf5;color:#2c5c86}
+.st-warn{background:#f7ecd8;color:#9a6418}
+.st-err{background:#f5e1df;color:#a8322d}
+.st-idle{background:#ecebe6;color:#6f7d8c}
+.tag{display:inline-block;padding:1px 8px;border:1px solid var(--line);border-radius:2px;font-size:11px;color:var(--muted);background:var(--paper)}
+
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.tbl th{text-align:left;padding:10px 12px;background:#eef1f3;color:var(--ink-2);font-weight:600;
+  font-size:12px;letter-spacing:.4px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.tbl td{padding:11px 12px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+table.tbl tbody tr:nth-child(even) td{background:rgba(20,48,74,.018)}
+table.tbl tbody tr:hover td{background:#faf6ec}
+table.tbl tr.dead td{background:#fbf0ef}
+
+/* 工作台 */
+.hero{position:relative;overflow:hidden;border-radius:8px;padding:26px 28px;color:#eaf1f7;
+  background:linear-gradient(135deg,#17364f,#0e2637);border:1px solid #1d4363;margin-bottom:18px}
+.hero::after{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;
+  background:radial-gradient(circle,rgba(168,50,45,.3),transparent 65%)}
+.hero h3{font-family:var(--serif);font-size:25px;margin:0 0 6px;letter-spacing:1px}
+.hero p{margin:0;color:#a8bccd;font-size:13px}
+.hero .hero-meta{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;position:relative;z-index:1}
+.hero .hero-meta span{font-size:12px;border:1px solid rgba(255,255,255,.2);padding:3px 10px;border-radius:3px;color:#c8d7e4}
+.stat{padding:18px 20px;background:var(--paper-2);border:1px solid var(--line);border-radius:6px;position:relative;overflow:hidden}
+.stat::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--line)}
+.stat .n{font-family:var(--serif);font-size:32px;font-weight:700;color:var(--navy);line-height:1.1}
+.stat .l{font-size:12.5px;color:var(--muted);margin-top:4px}
+.stat.accent::after{background:var(--red)}
+.quick{display:flex;gap:10px;flex-wrap:wrap}
+.quick-btn{display:flex;align-items:center;gap:9px;padding:11px 16px;border:1px solid var(--line);
+  background:var(--paper-2);border-radius:5px;cursor:pointer;font-size:13px;color:var(--ink-2);transition:.16s}
+.quick-btn:hover{border-color:var(--navy-3);background:#fff;transform:translateY(-1px)}
+.quick-btn .qi{font-family:var(--serif);font-size:17px;color:var(--red);width:20px;text-align:center}
+
+/* 检索 */
+.search-bar{display:flex;gap:10px;align-items:center;padding:14px;background:var(--paper-2);
+  border:1px solid var(--line);border-radius:6px;margin-bottom:14px;flex-wrap:wrap}
+.search-bar input{flex:1;min-width:200px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{width:auto;min-width:110px;padding:8px 10px}
+.result{border:1px solid var(--line);background:var(--paper-2);border-radius:6px;padding:16px 18px;
+  margin-bottom:11px;transition:.16s;cursor:pointer}
+.result:hover{border-color:#c9bfae;box-shadow:var(--shadow);background:#fff}
+.result h4{margin:0 0 6px;font-family:var(--serif);font-size:16px;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.result .excerpt{color:var(--ink-2);font-size:13px;line-height:1.68;margin:6px 0 9px}
+.result .excerpt mark{background:rgba(168,50,45,.12);color:var(--red);padding:0 2px;border-radius:2px}
+.result .meta{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);align-items:center}
+.score{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
+.score .track{width:74px;height:4px;background:var(--line-2);border-radius:2px;overflow:hidden}
+.score .fill{height:100%;background:linear-gradient(90deg,var(--navy-3),var(--red))}
+.empty{padding:52px 20px;text-align:center;color:var(--muted);font-size:13.5px}
+.empty .big{font-family:var(--serif);font-size:40px;color:var(--line);display:block;margin-bottom:10px}
+
+/* 问答 */
+.chat{display:flex;flex-direction:column;gap:18px;padding:6px 2px 18px}
+.msg{display:flex;gap:12px;max-width:88%;animation:viewIn .3s ease both}
+.msg.user{margin-left:auto;flex-direction:row-reverse}
+.msg .m-avatar{width:34px;height:34px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+  font-family:var(--serif);font-weight:700;font-size:14px}
+.msg.ai .m-avatar{background:var(--navy);color:#fff}
+.msg.user .m-avatar{background:var(--paper-3);color:var(--navy);border:1px solid var(--line)}
+.bubble{background:var(--paper-2);border:1px solid var(--line);border-radius:8px;padding:13px 16px;font-size:13.5px;line-height:1.75}
+.msg.user .bubble{background:#e9eef2;border-color:#d5dee6}
+.msg.ai .bubble{background:#fff}
+.msg-body{white-space:pre-wrap}
+.typing::after{content:"▍";color:var(--red);animation:blink 1s steps(1) infinite;margin-left:1px}
+@keyframes blink{50%{opacity:0}}
+.sources{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.sources .s-label{font-size:11px;color:var(--muted);letter-spacing:1px}
+.source-link{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--info);cursor:pointer;padding:3px 0}
+.source-link:hover{color:var(--red);text-decoration:underline}
+.source-link .num{width:19px;height:19px;border-radius:3px;background:var(--paper-3);color:var(--ink-2);
+  display:grid;place-items:center;font-size:11px;flex:0 0 auto}
+.chat-input{display:flex;gap:10px;padding:14px;background:var(--paper-2);border:1px solid var(--line);border-radius:6px;margin-top:8px}
+.chat-input textarea{flex:1;min-height:22px;max-height:120px;resize:none;border:none;background:transparent;padding:8px 2px;font-family:inherit;font-size:13.5px;outline:none}
+.chat-input .btn{height:40px}
+
+/* 起草 */
+.draft-layout{display:grid;grid-template-columns:0.85fr 1.15fr;gap:18px;align-items:start}
+.draft-out{min-height:360px;padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:6px;
+  font-family:var(--serif);font-size:15px;line-height:2;white-space:pre-wrap;color:var(--ink)}
+.draft-out .placeholder{font-family:var(--sans);color:var(--muted);font-size:13.5px;line-height:1.7}
+.confirm-bar{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 16px;border-radius:6px;
+  background:linear-gradient(90deg,#f7ecd8,#fbf4e8);border:1px solid #e6d3ac;color:#7d5716;font-size:12.5px}
+.steps{display:flex;gap:0;margin-bottom:18px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:9px;padding:0 20px 0 0;font-size:12.5px;color:var(--muted)}
+.step .sn{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;
+  font-size:12px;background:var(--paper-2);flex:0 0 auto}
+.step.done .sn{background:var(--navy);color:#fff;border-color:var(--navy)}
+.step.done{color:var(--ink-2)}
+.step.active .sn{background:var(--red);color:#fff;border-color:var(--red)}
+.step.active{color:var(--ink);font-weight:600}
+.step .arrow{color:var(--line);margin-left:14px}
+
+/* 文档详情 */
+.meta-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 22px;margin:18px 0 22px}
+.meta-grid .k{font-size:11.5px;color:var(--muted);letter-spacing:.5px}
+.meta-grid .v{font-size:13.5px;color:var(--ink);margin-top:2px;font-weight:600}
+.frag{border-left:3px solid var(--line);padding:10px 0 10px 16px;margin-bottom:14px;transition:.16s}
+.frag:hover{border-left-color:var(--red);background:rgba(168,50,45,.03)}
+.frag .fh{display:flex;gap:10px;align-items:center;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.frag p{margin:0;font-size:13.5px;line-height:1.75;color:var(--ink-2)}
+
+/* 校验 */
+.review-layout{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.issue{border:1px solid var(--line);border-radius:5px;padding:11px 14px;margin-bottom:9px;background:#fff;font-size:13px}
+.issue.err{border-left:3px solid var(--red)}
+.issue.warn{border-left:3px solid var(--warn)}
+.issue .ih{display:flex;gap:9px;align-items:center;margin-bottom:3px}
+.issue .loc{font-size:11.5px;color:var(--muted)}
+.issue .msg{font-size:13px;color:var(--ink-2);line-height:1.6}
+
+/* 配置 */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}
+.switch{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px dashed var(--line)}
+.switch .sw-label{font-size:13px}
+.switch .sw-desc{font-size:11.5px;color:var(--muted)}
+.toggle{width:42px;height:23px;border-radius:999px;background:#cfd6dd;position:relative;cursor:pointer;transition:.2s;flex:0 0 auto}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.toggle.on{background:var(--ok)}
+.toggle.on::after{left:22px}
+
+/* 异常页 */
+.err-wrap{min-height:60vh;display:grid;place-items:center;text-align:center}
+.err-code{font-family:var(--serif);font-size:88px;font-weight:700;color:var(--line);line-height:1;letter-spacing:4px}
+.err-wrap h3{font-family:var(--serif);font-size:24px;margin:6px 0 8px}
+.err-wrap p{color:var(--muted);font-size:13.5px;max-width:420px;margin:0 auto 20px}
+
+/* toast / modal */
+#toasts{position:fixed;right:24px;bottom:24px;z-index:100;display:flex;flex-direction:column;gap:9px}
+.toast{padding:11px 16px;border-radius:5px;background:var(--navy);color:#fff;font-size:13px;
+  box-shadow:0 8px 26px rgba(0,0,0,.2);animation:toastIn .25s ease both;max-width:340px}
+.toast.ok{background:#2f6b4f}
+.toast.warn{background:#9a6418}
+.toast.err{background:var(--red)}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.modal-mask{position:fixed;inset:0;background:rgba(15,32,48,.45);backdrop-filter:blur(2px);z-index:90;
+  display:grid;place-items:center;padding:20px;animation:fadeIn .2s ease both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal{width:100%;max-width:440px;background:var(--paper-2);border-radius:8px;border:1px solid var(--line);
+  box-shadow:0 24px 60px rgba(0,0,0,.28);animation:viewIn .25s ease both;overflow:hidden}
+.modal-h{padding:18px 22px 12px;font-family:var(--serif);font-size:18px;font-weight:700}
+.modal-b{padding:0 22px 18px;font-size:13.5px;color:var(--ink-2);line-height:1.7}
+.modal-f{padding:14px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:10px;background:#f8f5ee}
+.progress{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden;margin-top:8px}
+.progress .bar2{height:100%;width:0;background:linear-gradient(90deg,var(--navy-3),var(--red));transition:width .3s}
+
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,1fr)}.draft-layout,.review-layout{grid-template-columns:1fr}.meta-grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:820px){.login{grid-template-columns:1fr}.login-brand{display:none}.sidebar{width:64px}.brand-text,.nav-item span:not(.ico),.side-foot .u-name,.side-foot .u-role,.logout{display:none}.main{margin-left:64px}.nav-item{justify-content:center;padding:11px 0}.nav-group{display:none}.content{padding:18px}.role-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- ================= 登录 / 身份 ================= -->
+<div id="login" class="login">
+  <div class="login-brand">
+    <div class="seal">政</div>
+    <h1>政务公文智能体</h1>
+    <div class="sub">内部公文辅助与知识库</div>
+    <div style="margin-top:34px;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.18),transparent);position:relative;z-index:1"></div>
+    <div class="brand-foot">原型演示 v0.1 · 正式环境由统一认证登录</div>
+  </div>
+  <div class="login-panel">
+    <h2>选择身份进入</h2>
+    <p class="hint">不同角色可见的页面与数据范围不同。此处用于演示权限差异与交互流程，非真实登录。</p>
+    <div class="role-grid" id="roleGrid"></div>
+    <div class="login-note">密级数值越小越公开；用户只能检索不超过自身密级上限、且在可读科室范围内的文件。</div>
+  </div>
+</div>
+
+<!-- ================= 应用 ================= -->
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand-row">
+      <div class="brand-seal">政</div>
+      <div class="brand-text"><b>公文智能体</b><small>GOV DOC AI</small></div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="user-chip">
+        <div class="avatar" id="uAvatar">王</div>
+        <div><div class="u-name" id="uName">王小明</div><div class="u-role" id="uRole">经办人 · 综合科</div></div>
+      </div>
+      <button class="logout" id="logoutBtn">切换身份</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb"><span>政务公文智能体</span><span>／</span><b id="viewTitle">工作台</b></div>
+      <div class="top-actions">
+        <button class="pill" id="degradeToggle" title="切换模拟依赖故障">
+          <span class="dot-status"></span><span id="degradeText">服务正常</span>
+        </button>
+        <span class="role-tag" id="topRole">经办人</span>
+      </div>
+    </header>
+    <div id="degradedBar" class="degraded-bar hidden">
+      <b>降级模式</b><span>向量检索暂不可用，已切换为关键词检索（PostgreSQL），结果可能不完整。</span>
+    </div>
+
+    <div class="content">
+      <!-- ===== 工作台 ===== -->
+      <section id="view-dashboard" class="view">
+        <div class="hero">
+          <h3 id="heroGreet">你好，王小明</h3>
+          <p id="heroSub">综合科 · 经办人 · 可读密级上限：内部</p>
+          <div class="hero-meta" id="heroMeta"></div>
+        </div>
+        <div class="grid g4" id="statGrid" style="margin-bottom:18px"></div>
+        <div class="grid g2">
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>快捷入口</h4>
+            <div class="quick" id="quickActions"></div>
+          </div>
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>系统状态</h4>
+            <div id="sysStatus"></div>
+          </div>
+        </div>
+        <div class="card card-pad" style="margin-top:18px">
+          <h4 class="card-title"><span class="bar"></span>最近草稿</h4>
+          <div class="tbl-wrap"><table class="tbl" id="dashDrafts"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 知识检索 ===== -->
+      <section id="view-search" class="view hidden">
+        <div class="page-head">
+          <div><h2>知识检索</h2><p>在权限范围内检索政策文件与历史公文，结果附带引用来源 · <a href="javascript:void(0)" onclick="showError('403','无权访问','该文件不在你的可读范围内，或密级超过你的上限。系统已在检索层拦截，未返回任何越权内容。')" style="color:var(--info)">查看越权拦截示意</a></p></div>
+        </div>
+        <div class="search-bar">
+          <input class="input" id="searchKw" placeholder="输入关键词，如：专项资金、公务接待、预算编制…">
+          <div class="filters">
+            <select class="select" id="searchDept">
+              <option value="">全部科室</option>
+              <option value="dept_A">综合科</option>
+              <option value="dept_B">预算科</option>
+              <option value="dept_C">审计科</option>
+            </select>
+            <select class="select" id="searchLevel">
+              <option value="">全部密级</option>
+              <option value="2">≤ 内部</option>
+              <option value="3">≤ 秘密</option>
+              <option value="4">≤ 机密</option>
+            </select>
+            <select class="select" id="searchType">
+              <option value="">全部类型</option>
+              <option value="pdf">PDF</option>
+              <option value="docx">DOCX</option>
+              <option value="xlsx">XLSX</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="searchBtn">检索</button>
+        </div>
+        <div id="searchNotice"></div>
+        <div id="searchResults"></div>
+      </section>
+
+      <!-- ===== 知识问答 ===== -->
+      <section id="view-qa" class="view hidden">
+        <div class="page-head">
+          <div><h2>知识问答</h2><p>基于权限范围内的材料作答，答案标注引用来源，不编造材料之外的内容。</p></div>
+        </div>
+        <div class="card" style="padding:20px 24px 16px">
+          <div class="chat" id="chat"></div>
+          <div class="chat-input">
+            <textarea id="qaInput" rows="1" placeholder="请输入问题，例如：专项资金的使用范围有哪些？"></textarea>
+            <button class="btn btn-primary" id="qaSend">发送</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 公文起草 ===== -->
+      <section id="view-draft" class="view hidden">
+        <div class="page-head">
+          <div><h2>公文起草</h2><p>输入要点，系统召回历史素材生成初稿；初稿需人工确认后才可保存定稿。</p></div>
+        </div>
+        <div class="steps" id="draftSteps">
+          <div class="step active"><span class="sn">1</span>输入要点<span class="arrow">›</span></div>
+          <div class="step"><span class="sn">2</span>生成初稿<span class="arrow">›</span></div>
+          <div class="step"><span class="sn">3</span>人工确认<span class="arrow">›</span></div>
+          <div class="step"><span class="sn">4</span>保存定稿</div>
+        </div>
+        <div class="draft-layout">
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>起草要点</h4>
+            <label class="fld">文种</label>
+            <select class="select" id="draftType" style="margin-bottom:14px">
+              <option>通知</option><option>报告</option><option>请示</option><option>函</option><option>纪要</option>
+            </select>
+            <label class="fld">要点描述</label>
+            <textarea class="textarea" id="draftPoints" rows="7" placeholder="例如：起草一份关于开展专项资金检查的通知，包含目的、检查范围、时间安排和工作要求。"></textarea>
+            <div style="margin-top:14px">
+              <button class="btn btn-primary" id="draftGen">生成初稿</button>
+              <button class="btn btn-ghost" id="draftDemo">填入示例</button>
+            </div>
+            <div style="margin-top:16px" class="tag">参考素材将仅从你的可读科室与密级范围内召回</div>
+          </div>
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>初稿</h4>
+            <div class="draft-out" id="draftOutput"><span class="placeholder">输入左侧要点后，点击「生成初稿」。<br>生成完成后会进入「人工确认」，确认前不会保存。</span></div>
+            <div id="draftConfirm" class="hidden">
+              <div class="confirm-bar">初稿已生成，流程已暂停。请人工修改并确认后保存定稿。</div>
+              <label class="fld" style="margin-top:14px">人工修改</label>
+              <textarea class="textarea" id="draftEdit" rows="8"></textarea>
+              <div class="row" style="margin-top:12px">
+                <button class="btn btn-red" id="draftSave">确认并保存</button>
+                <button class="btn btn-ghost" id="draftRegen">重新生成</button>
+                <button class="btn btn-ghost" id="draftCancel">放弃</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 我的草稿 ===== -->
+      <section id="view-drafts" class="view hidden">
+        <div class="page-head">
+          <div><h2>我的草稿</h2><p>待确认的草稿会保留，可随时继续确认；已保存的草稿记录初稿与修改差异。</p></div>
+        </div>
+        <div class="card card-pad">
+          <div class="tbl-wrap"><table class="tbl" id="draftTable"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 文档详情 ===== -->
+      <section id="view-doc" class="view hidden">
+        <div class="page-head">
+          <div><h2 id="docTitle">文档详情</h2><p id="docSub"></p></div>
+          <button class="btn btn-ghost" id="docBack">返回检索</button>
+        </div>
+        <div class="card card-pad">
+          <div id="docBadges"></div>
+          <div class="meta-grid" id="docMeta"></div>
+          <h4 class="card-title"><span class="bar"></span>引用片段</h4>
+          <div id="docFrags"></div>
+        </div>
+      </section>
+
+      <!-- ===== 格式校验 ===== -->
+      <section id="view-review" class="view hidden">
+        <div class="page-head">
+          <div><h2>格式校验</h2><p>硬性规则校验 + 语义建议；仅给出修改建议，不自动改动原文。</p></div>
+        </div>
+        <div class="review-layout">
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>待校验文稿</h4>
+            <textarea class="textarea" id="reviewText" rows="16"></textarea>
+            <div class="row" style="margin-top:12px">
+              <button class="btn btn-primary" id="reviewRun">开始校验</button>
+              <button class="btn btn-ghost" id="reviewDemo">填入示例</button>
+            </div>
+          </div>
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>校验结果</h4>
+            <div id="reviewResult"><div class="empty"><span class="big">✓</span>提交文稿后显示校验结果</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 审批与导出 ===== -->
+      <section id="view-approve" class="view hidden">
+        <div class="page-head">
+          <div><h2>审批与导出</h2><p>审批流转由业务系统处理；此处提供入口与导出（加水印、留痕）。</p></div>
+        </div>
+        <div class="card card-pad" style="margin-bottom:18px">
+          <h4 class="card-title"><span class="bar"></span>待审批（跳转业务系统）</h4>
+          <div class="tbl-wrap"><table class="tbl" id="approveTable"></table></div>
+          <div class="tag" style="margin-top:12px">审批状态由 Java 业务系统维护，AI 服务不改变审批状态。</div>
+        </div>
+        <div class="card card-pad">
+          <h4 class="card-title"><span class="bar"></span>导出</h4>
+          <div class="row" style="margin-bottom:14px">
+            <select class="select" id="exportDoc" style="max-width:420px"></select>
+            <select class="select" id="exportFmt" style="width:120px"><option>PDF</option></select>
+            <button class="btn btn-red" id="exportBtn">导出</button>
+          </div>
+          <div class="tag">导出不需要审批前置，但会加水印（用户名 + 导出时间）并记录审计。</div>
+          <h4 class="card-title" style="margin-top:22px"><span class="bar"></span>导出记录</h4>
+          <div class="tbl-wrap"><table class="tbl" id="exportTable"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 知识库管理 ===== -->
+      <section id="view-kb" class="view hidden">
+        <div class="page-head">
+          <div><h2>知识库管理</h2><p>查看文档、下线、重建索引；所有操作留痕。</p></div>
+          <button class="btn btn-primary" id="kbUpload">上传文档</button>
+        </div>
+        <div class="card card-pad">
+          <div class="row" style="margin-bottom:12px">
+            <input class="input" id="kbSearch" placeholder="搜索标题…" style="max-width:280px">
+            <select class="select" id="kbStatus" style="width:140px">
+              <option value="">全部状态</option><option value="indexed">已索引</option>
+              <option value="indexing">索引中</option><option value="offline">已下线</option>
+            </select>
+          </div>
+          <div class="tbl-wrap"><table class="tbl" id="kbTable"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 任务监控 ===== -->
+      <section id="view-tasks" class="view hidden">
+        <div class="page-head">
+          <div><h2>任务监控</h2><p>入库任务进度、失败与死信处理。</p></div>
+        </div>
+        <div class="grid g4" id="taskStats" style="margin-bottom:18px"></div>
+        <div class="card card-pad">
+          <div class="tbl-wrap"><table class="tbl" id="taskTable"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 模型配置 ===== -->
+      <section id="view-config" class="view hidden">
+        <div class="page-head">
+          <div><h2>模型与参数配置</h2><p>调整模型、检索参数与开关；保存后生效并记录审计。</p></div>
+        </div>
+        <div class="grid g2">
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>模型</h4>
+            <div class="form-grid">
+              <div><label class="fld">大语言模型</label><input class="input" value="qwen2.5-72b-instruct"></div>
+              <div><label class="fld">Embedding 模型</label><input class="input" value="bge-m3 (1024d)"></div>
+              <div><label class="fld">温度</label><input class="input" value="0.2"></div>
+              <div><label class="fld">最大上下文</label><input class="input" value="8192"></div>
+            </div>
+          </div>
+          <div class="card card-pad">
+            <h4 class="card-title"><span class="bar"></span>检索</h4>
+            <div class="form-grid">
+              <div><label class="fld">向量 TopK</label><input class="input" value="30"></div>
+              <div><label class="fld">关键词 TopK</label><input class="input" value="30"></div>
+              <div><label class="fld">RRF k</label><input class="input" value="60"></div>
+              <div><label class="fld">检索超时（秒）</label><input class="input" value="2.0"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card card-pad" style="margin-top:18px">
+          <h4 class="card-title"><span class="bar"></span>开关</h4>
+          <div class="switch"><div><div class="sw-label">依赖故障自动降级</div><div class="sw-desc">向量库/关键词索引故障时退回关键词检索</div></div><div class="toggle on" data-toggle></div></div>
+          <div class="switch"><div><div class="sw-label">全量审计</div><div class="sw-desc">记录检索、生成、修改、导出</div></div><div class="toggle on" data-toggle></div></div>
+          <div class="switch" style="border-bottom:none"><div><div class="sw-label">导出水印</div><div class="sw-desc">导出文件附带用户名与时间</div></div><div class="toggle on" data-toggle></div></div>
+          <div class="row" style="margin-top:16px"><button class="btn btn-primary" id="configSave">保存配置</button></div>
+        </div>
+      </section>
+
+      <!-- ===== 审计日志 ===== -->
+      <section id="view-audit" class="view hidden">
+        <div class="page-head">
+          <div><h2>审计日志</h2><p id="auditScope">全链路可追溯：检索、生成、修改、导出。</p></div>
+        </div>
+        <div class="card card-pad">
+          <div class="row" style="margin-bottom:12px">
+            <input class="input" id="auditUser" placeholder="用户" style="max-width:160px">
+            <select class="select" id="auditAction" style="width:150px">
+              <option value="">全部动作</option><option>search</option><option>draft</option>
+              <option>confirm</option><option>upload</option><option>export</option><option>admin_config</option>
+            </select>
+            <button class="btn btn-ghost" id="auditFilter">筛选</button>
+            <span class="spacer"></span>
+            <span class="tag" id="auditCount"></span>
+          </div>
+          <div class="tbl-wrap"><table class="tbl" id="auditTable"></table></div>
+        </div>
+      </section>
+
+      <!-- ===== 异常页 ===== -->
+      <section id="view-error" class="view hidden">
+        <div class="err-wrap">
+          <div class="err-code" id="errCode">403</div>
+          <h3 id="errTitle">无权访问</h3>
+          <p id="errDesc">该文件不在你的可读范围内，或密级超过你的上限。系统已在检索层拦截，未返回任何越权内容。</p>
+          <div class="row" style="justify-content:center">
+            <button class="btn btn-primary" onclick="showView('dashboard')">返回工作台</button>
+            <button class="btn btn-ghost" onclick="showView('search')">重新检索</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* ==================== 基础工具 ==================== */
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+const LEVEL = {1:'公开',2:'内部',3:'秘密',4:'机密'};
+const LEVEL_CLS = {1:'lv1',2:'lv2',3:'lv3',4:'lv4'};
+
+function toast(msg,type=''){
+  const el=document.createElement('div');
+  el.className='toast '+type; el.textContent=msg;
+  $('#toasts').appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';el.style.transform='translateY(8px)';el.style.transition='.25s';
+    setTimeout(()=>el.remove(),260);},2600);
+}
+
+function modal({title,body,ok='确认',cancel='取消',danger=false,onOk}){
+  const root=$('#modalRoot');
+  root.innerHTML=`<div class="modal-mask"><div class="modal">
+    <div class="modal-h">${title}</div>
+    <div class="modal-b">${body}</div>
+    <div class="modal-f">
+      ${cancel?`<button class="btn btn-ghost" data-cancel>${cancel}</button>`:''}
+      <button class="btn ${danger?'btn-red':'btn-primary'}" data-ok>${ok}</button>
+    </div></div></div>`;
+  const close=()=>root.innerHTML='';
+  const cancelBtn=$('[data-cancel]',root);
+  if(cancelBtn) cancelBtn.onclick=close;
+  $('[data-ok]',root).onclick=()=>{close(); onOk&&onOk();};
+  $('.modal-mask',root).onclick=e=>{if(e.target.classList.contains('modal-mask'))close();};
+}
+
+function typeInto(el,text,done,speed=26){
+  let i=0; el.textContent='';
+  const t=setInterval(()=>{
+    el.textContent=text.slice(0,++i);
+    if(i>=text.length){clearInterval(t);done&&done();}
+  },speed);
+  return ()=>clearInterval(t);
+}
+
+/* ==================== 角色与数据 ==================== */
+const ROLES = {
+  clerk:   {key:'clerk',   name:'王小明', short:'王', title:'经办人',    dept:'dept_A', deptName:'综合科', maxLevel:2, scope:['dept_A'],
+            desc:'检索本科室文件，使用辅助起草。'},
+  reviewer:{key:'reviewer',name:'李静',   short:'李', title:'核稿人',    dept:'dept_A', deptName:'综合科', maxLevel:3, scope:['dept_A','dept_B','dept_C'],
+            desc:'检索本科室及下级科室，格式校验与人工批注。'},
+  manager: {key:'manager', name:'张建国', short:'张', title:'科室负责人', dept:'dept_A', deptName:'综合科', maxLevel:3, scope:['dept_A','dept_B','dept_C'],
+            desc:'检索本部门全部文件，审批与导出。'},
+  admin:   {key:'admin',   name:'赵系统', short:'赵', title:'管理员',    dept:'sys',   deptName:'信息中心', maxLevel:4, scope:['*'],
+            desc:'管理知识库、配置模型、查看全局审计。'}
+};
+
+const DOCS = [
+  {id:'D-2026-001',title:'市财政局专项资金管理办法',dept:'dept_A',deptName:'综合科',level:2,type:'pdf',pages:12,chunks:38,version:1,status:'indexed',updated:'2026-12-05',
+   excerpt:'为规范专项资金管理，提高资金使用效益，根据《预算法》等有关规定，专项资金实行专款专用、单独核算，任何单位和个人不得挤占、挪用。'},
+  {id:'D-2026-002',title:'关于进一步规范公务接待工作的通知',dept:'dept_A',deptName:'综合科',level:2,type:'docx',pages:5,chunks:16,version:2,status:'indexed',updated:'2026-12-03',
+   excerpt:'公务接待应当坚持有利公务、务实节俭、严格标准、简化礼仪、高效透明的原则，严格控制陪同人数和用餐标准。'},
+  {id:'D-2026-003',title:'2026年度部门预算编制说明',dept:'dept_B',deptName:'预算科',level:3,type:'pdf',pages:28,chunks:92,version:1,status:'indexed',updated:'2026-11-28',
+   excerpt:'预算编制坚持量入为出、收支平衡，按照零基预算要求，逐项审核各项支出的必要性和合理性。'},
+  {id:'D-2026-004',title:'政府采购项目履约验收细则',dept:'dept_A',deptName:'综合科',level:3,type:'pdf',pages:9,chunks:30,version:1,status:'indexed',updated:'2026-11-20',
+   excerpt:'采购人应当在项目完成后组织履约验收，验收小组应当由三人以上单数组成，并形成书面验收报告。'},
+  {id:'D-2026-005',title:'内部审计工作底稿模板',dept:'dept_C',deptName:'审计科',level:2,type:'xlsx',pages:3,chunks:12,version:1,status:'indexed',updated:'2026-11-15',
+   excerpt:'工作底稿应当记录审计程序、审计证据、审计结论，做到内容完整、记录清晰、结论明确。'},
+  {id:'D-2026-006',title:'涉密载体管理暂行规定',dept:'dept_C',deptName:'审计科',level:4,type:'pdf',pages:7,chunks:22,version:1,status:'indexed',updated:'2026-11-10',
+   excerpt:'涉密载体应当指定专人管理，建立登记台账，严格控制知悉范围，不得擅自复制、转发。'}
+];
+
+const DRAFTS = [
+  {id:'DR-001',title:'关于开展专项资金检查的通知',status:'awaiting_confirm',updated:'2026-12-07 09:42',owner:'王小明'},
+  {id:'DR-002',title:'2026年度工作总结',status:'saved',updated:'2026-12-05 16:10',owner:'王小明'},
+  {id:'DR-003',title:'公务接待自查报告',status:'drafting',updated:'2026-12-04 11:05',owner:'王小明'},
+  {id:'DR-004',title:'预算编制说明（草稿）',status:'aborted',updated:'2026-12-02 15:30',owner:'王小明'}
+];
+
+const TASKS = [
+  {id:'TSK-8821',file:'市财政局专项资金管理办法.pdf',status:'indexing',retry:0,elapsed:'38s'},
+  {id:'TSK-8820',file:'公务接待通知.docx',status:'success',retry:0,elapsed:'21s'},
+  {id:'TSK-8819',file:'内部审计底稿模板.xlsx',status:'parsing',retry:0,elapsed:'1m12s'},
+  {id:'TSK-8818',file:'涉密载体管理暂行规定.pdf',status:'dead',retry:6,elapsed:'—'},
+  {id:'TSK-8817',file:'预算编制说明.pdf',status:'failed',retry:2,elapsed:'—'}
+];
+
+const AUDITS = [
+  {time:'2026-12-07 09:42',user:'王小明',role:'经办人',action:'draft',input:'草拟专项资金检查通知',docs:'D-2026-001, D-2026-004',ms:1830,degraded:false,result:'ok'},
+  {time:'2026-12-07 09:31',user:'王小明',role:'经办人',action:'search',input:'专项资金 使用范围',docs:'D-2026-001',ms:640,degraded:true,result:'ok'},
+  {time:'2026-12-07 09:20',user:'李静',role:'核稿人',action:'confirm',input:'核稿：公务接待自查报告',docs:'—',ms:0,degraded:false,result:'ok'},
+  {time:'2026-12-06 17:02',user:'张建国',role:'负责人',action:'export',input:'导出：部门预算编制说明',docs:'D-2026-003',ms:0,degraded:false,result:'ok'},
+  {time:'2026-12-06 16:48',user:'赵系统',role:'管理员',action:'admin_config',input:'调整检索 TopK',docs:'—',ms:0,degraded:false,result:'ok'},
+  {time:'2026-12-06 15:31',user:'系统',role:'—',action:'index_dead',input:'target=es chunk=…',docs:'D-2026-006',ms:0,degraded:false,result:'error'},
+  {time:'2026-12-06 14:12',user:'王小明',role:'经办人',action:'upload',input:'上传：公务接待通知.docx',docs:'D-2026-002',ms:0,degraded:false,result:'ok'}
+];
+
+const NAV = [
+  {group:'概览', items:[
+    {id:'dashboard',label:'工作台',ico:'◈',roles:['clerk','reviewer','manager','admin']}]},
+  {group:'业务', items:[
+    {id:'search',label:'知识检索',ico:'⌕',roles:['clerk','reviewer','manager','admin']},
+    {id:'qa',label:'知识问答',ico:'❖',roles:['clerk','reviewer','manager','admin']},
+    {id:'draft',label:'公文起草',ico:'✎',roles:['clerk','reviewer','manager','admin']},
+    {id:'drafts',label:'我的草稿',ico:'▤',roles:['clerk','reviewer','manager','admin']},
+    {id:'review',label:'格式校验',ico:'✓',roles:['reviewer','manager','admin']},
+    {id:'approve',label:'审批与导出',ico:'⇪',roles:['manager','admin']}]},
+  {group:'管理', items:[
+    {id:'kb',label:'知识库管理',ico:'▦',roles:['admin']},
+    {id:'tasks',label:'任务监控',ico:'◷',roles:['admin']},
+    {id:'config',label:'模型配置',ico:'⚙',roles:['admin']},
+    {id:'audit',label:'审计日志',ico:'☰',roles:['manager','admin']}]}
+];
+
+const TITLES = {dashboard:'工作台',search:'知识检索',qa:'知识问答',draft:'公文起草',drafts:'我的草稿',
+  doc:'文档详情',review:'格式校验',approve:'审批与导出',kb:'知识库管理',tasks:'任务监控',config:'模型配置',
+  audit:'审计日志',error:'访问受限'};
+
+const state = {role:null,user:null,degraded:false,current:'dashboard',docSource:'search',
+  kbOffline:new Set(), exports:[]};
+
+/* ==================== 登录 ==================== */
+function renderLogin(){
+  $('#roleGrid').innerHTML = Object.values(ROLES).map(r=>`
+    <button class="role-card" data-role="${r.key}">
+      <span class="rc-lv">密级 ≤ ${LEVEL[r.maxLevel]}</span>
+      <div class="rc-title">${r.title}</div>
+      <div class="rc-meta">${r.name} · ${r.deptName}</div>
+      <div class="rc-desc">${r.desc}</div>
+    </button>`).join('');
+  $$('#roleGrid [data-role]').forEach(b=>b.onclick=()=>enter(b.dataset.role));
+}
+
+function enter(roleKey){
+  state.role=roleKey;
+  state.user=ROLES[roleKey];
+  state.current='dashboard';
+  $('#login').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  $('#uAvatar').textContent=state.user.short;
+  $('#uName').textContent=state.user.name;
+  $('#uRole').textContent=state.user.title+' · '+state.user.deptName;
+  $('#topRole').textContent=state.user.title;
+  renderNav();
+  renderDashboard();
+  renderDrafts();
+  renderQA();
+  renderSearch();
+  showView('dashboard');
+  toast('已进入：'+state.user.title,'ok');
+}
+
+$('#logoutBtn').onclick=()=>{
+  $('#app').classList.add('hidden');
+  $('#login').classList.remove('hidden');
+  state.role=null;
+};
+
+/* ==================== 导航 ==================== */
+function renderNav(){
+  const role=state.role;
+  $('#nav').innerHTML=NAV.map(g=>{
+    const items=g.items.filter(i=>i.roles.includes(role));
+    if(!items.length) return '';
+    return `<div class="nav-group">${g.group}</div>`+items.map(i=>
+      `<div class="nav-item" data-view="${i.id}"><span class="ico">${i.ico}</span><span>${i.label}</span></div>`).join('');
+  }).join('');
+  $$('#nav .nav-item').forEach(el=>el.onclick=()=>showView(el.dataset.view));
+}
+
+function showView(id,keepNav){
+  state.current=id;
+  $$('.view').forEach(v=>v.classList.add('hidden'));
+  const target=$('#view-'+id);
+  if(target) target.classList.remove('hidden');
+  if(!keepNav){
+    $$('#nav .nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===id));
+  }
+  $('#viewTitle').textContent=TITLES[id]||'';
+  $('.content').scrollTop=0;
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+/* ==================== 降级 ==================== */
+$('#degradeToggle').onclick=()=>{
+  state.degraded=!state.degraded;
+  $('#degradeToggle').classList.toggle('degraded',state.degraded);
+  $('#degradeText').textContent=state.degraded?'降级模式':'服务正常';
+  $('#degradedBar').classList.toggle('hidden',!state.degraded);
+  renderSearch();
+  renderQA();
+  if(state.current==='dashboard') renderDashboard();
+  toast(state.degraded?'已模拟依赖故障：切换为关键词检索':'依赖已恢复：混合检索正常',state.degraded?'warn':'ok');
+};
+
+/* ==================== 工作台 ==================== */
+function visibleDocs(){
+  const u=state.user;
+  return DOCS.filter(d=>d.level<=u.maxLevel && (u.scope.includes('*')||u.scope.includes(d.dept)));
+}
+
+function renderDashboard(){
+  const u=state.user;
+  $('#heroGreet').textContent='你好，'+u.name;
+  $('#heroSub').textContent=`${u.deptName} · ${u.title} · 可读密级上限：${LEVEL[u.maxLevel]}`;
+  const scopeText=u.scope.includes('*')?'全局':u.scope.map(d=>({dept_A:'综合科',dept_B:'预算科',dept_C:'审计科'}[d]||d)).join('、');
+  $('#heroMeta').innerHTML=`<span>可读部门：${scopeText}</span><span>密级上限：${LEVEL[u.maxLevel]}</span><span>${state.degraded?'检索降级中':'检索正常'}</span>`;
+
+  const docs=visibleDocs();
+  const myDrafts=DRAFTS.filter(d=>d.owner===u.name);
+  const pending=myDrafts.filter(d=>d.status==='awaiting_confirm').length;
+  const stats=[
+    {n:docs.length,l:'可检索文档',accent:true},
+    {n:myDrafts.length,l:'我的草稿',accent:false},
+    {n:pending,l:'待确认',accent:true},
+    {n:18,l:'本周问答',accent:false}
+  ];
+  $('#statGrid').innerHTML=stats.map(s=>`<div class="stat ${s.accent?'accent':''}"><div class="n">${s.n}</div><div class="l">${s.l}</div></div>`).join('');
+
+  const quicks=[
+    {v:'search',i:'⌕',t:'知识检索'},
+    {v:'qa',i:'❖',t:'知识问答'},
+    {v:'draft',i:'✎',t:'公文起草'},
+    {v:'drafts',i:'▤',t:'我的草稿'}
+  ];
+  if(['reviewer','manager','admin'].includes(state.role)) quicks.push({v:'review',i:'✓',t:'格式校验'});
+  if(['manager','admin'].includes(state.role)) quicks.push({v:'approve',i:'⇪',t:'审批与导出'});
+  $('#quickActions').innerHTML=quicks.map(q=>`<button class="quick-btn" data-q="${q.v}"><span class="qi">${q.i}</span>${q.t}</button>`).join('');
+  $$('#quickActions [data-q]').forEach(b=>b.onclick=()=>showView(b.dataset.q));
+
+  const sys=[
+    {n:'向量检索 Milvus',s:state.degraded?'降级':'正常',ok:!state.degraded},
+    {n:'关键词检索 ES',s:'正常',ok:true},
+    {n:'大模型 vLLM',s:'正常',ok:true},
+    {n:'审计写入',s:'正常',ok:true}
+  ];
+  $('#sysStatus').innerHTML=sys.map(x=>`
+    <div class="row" style="justify-content:space-between;padding:9px 0;border-bottom:1px dashed var(--line)">
+      <span style="font-size:13px">${x.n}</span>
+      <span class="badge ${x.ok?'st-ok':'st-warn'}">${x.s}</span>
+    </div>`).join('')+`<div class="tag" style="margin-top:12px">${state.degraded?'向量检索不可用，已切换关键词检索':'全部依赖正常'}</div>`;
+
+  $('#dashDrafts').innerHTML=`<thead><tr><th>标题</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>`+
+    myDrafts.map(d=>`<tr><td>${d.title}</td><td>${draftBadge(d.status)}</td><td class="muted">${d.updated}</td>
+      <td><button class="btn btn-sm btn-ghost" onclick="openDraft('${d.id}')">${d.status==='awaiting_confirm'?'继续确认':'查看'}</button></td></tr>`).join('')+
+    `</tbody>`;
+}
+
+/* ==================== 检索 ==================== */
+function levelBadge(l){return `<span class="badge ${LEVEL_CLS[l]}">${LEVEL[l]}</span>`;}
+function draftBadge(s){
+  const m={drafting:['st-run','生成中'],awaiting_confirm:['st-warn','待确认'],saved:['st-ok','已保存'],aborted:['st-idle','已取消']};
+  const [c,t]=m[s]||['st-idle',s]; return `<span class="badge ${c}">${t}</span>`;
+}
+function taskBadge(s){
+  const m={parsing:['st-run','解析中'],embedding:['st-run','向量化'],indexing:['st-run','索引中'],success:['st-ok','成功'],failed:['st-warn','失败'],dead:['st-err','死信']};
+  const [c,t]=m[s]||['st-idle',s]; return `<span class="badge ${c}">${t}</span>`;
+}
+
+function renderSearch(){
+  const kw=($('#searchKw')?.value||'').trim();
+  const dept=$('#searchDept')?.value||'';
+  const lv=$('#searchLevel')?.value||'';
+  const type=$('#searchType')?.value||'';
+  let list=visibleDocs();
+  if(kw) list=list.filter(d=>(d.title+d.excerpt).includes(kw));
+  if(dept) list=list.filter(d=>d.dept===dept);
+  if(lv) list=list.filter(d=>d.level<=+lv);
+  if(type) list=list.filter(d=>d.type===type);
+
+  $('#searchNotice').innerHTML=state.degraded
+    ? `<div class="degraded-bar" style="border-radius:5px;margin-bottom:12px"><b>降级检索</b><span>当前为关键词检索（PostgreSQL），结果可能不完整。</span></div>` : '';
+
+  if(!list.length){
+    $('#searchResults').innerHTML=`<div class="card"><div class="empty"><span class="big">⌕</span>没有找到符合条件的文件。<br>可能是关键词不匹配，或内容不在你的可读范围内。</div></div>`;
+    return;
+  }
+  $('#searchResults').innerHTML=`<div class="meta" style="margin-bottom:10px;font-size:12px;color:var(--muted)">共 ${list.length} 条结果，已按权限过滤</div>`+
+   list.map((d,i)=>{
+    const score=96-i*7;
+    const esc=kw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const hl=kw?d.excerpt.replace(new RegExp(esc,'g'),m=>`<mark>${m}</mark>`):d.excerpt;
+    return `<div class="result" data-doc="${d.id}">
+      <h4>${d.title} ${levelBadge(d.level)} <span class="tag">${d.type.toUpperCase()}</span></h4>
+      <div class="excerpt">${hl}</div>
+      <div class="meta">
+        <span>${d.deptName}</span><span>·</span><span>${d.pages} 页</span><span>·</span><span>${d.chunks} 个切片</span>
+        <span class="spacer" style="flex:1"></span>
+        <span class="score">相关度 ${score}%<span class="track"><span class="fill" style="width:${score}%"></span></span></span>
+      </div>
+    </div>`;
+  }).join('');
+  $$('#searchResults .result').forEach(el=>el.onclick=()=>openDoc(el.dataset.doc,'search'));
+}
+
+$('#searchBtn').onclick=renderSearch;
+$('#searchKw').addEventListener('keydown',e=>{if(e.key==='Enter')renderSearch();});
+
+function openDoc(id,source){
+  const d=DOCS.find(x=>x.id===id);
+  if(!d)return;
+  // 越权演示：若不在可见范围，跳 403
+  if(d.level>state.user.maxLevel || !(state.user.scope.includes('*')||state.user.scope.includes(d.dept))){
+    showError('403','无权访问','该文件不在你的可读范围内，或密级超过你的上限。');
+    return;
+  }
+  state.docSource=source||'search';
+  $('#docTitle').textContent=d.title;
+  $('#docSub').textContent=`${d.id} · ${d.deptName} · 更新于 ${d.updated}`;
+  $('#docBadges').innerHTML=`${levelBadge(d.level)} <span class="tag">${d.type.toUpperCase()}</span> <span class="badge st-ok">已索引</span>`;
+  $('#docMeta').innerHTML=[
+    ['科室',d.deptName],['密级',LEVEL[d.level]],['页数 / 表数',d.pages],['切片数',d.chunks],
+    ['版本',`v${d.version}`],['索引状态','已索引'],['文档编号',d.id],['更新时间',d.updated]
+  ].map(([k,v])=>`<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  $('#docFrags').innerHTML=[
+    d.excerpt,
+    '相关工作要求应当严格按照文件规定执行，涉及资金使用的，须履行审批程序并留存凭证。',
+    '本文件由'+d.deptName+'负责解释，自印发之日起施行。'
+  ].map((t,i)=>`<div class="frag"><div class="fh"><span>片段 ${i+1}</span><span>·</span><span>第 ${i+1} 段</span></div><p>${t}</p></div>`).join('');
+  showView('doc',true);
+  $('#nav .nav-item.active')||null;
+}
+$('#docBack').onclick=()=>showView(state.docSource==='qa'?'qa':'search');
+
+/* ==================== 问答 ==================== */
+const QA_SEED=[
+  {who:'user',text:'专项资金的使用范围有哪些？'},
+  {who:'ai',text:'根据《市财政局专项资金管理办法》[1]，专项资金应当专款专用、单独核算，主要用于经批准的专项业务支出。任何单位和个人不得挤占、挪用，也不得用于与项目无关的支出。',
+   sources:[{n:'D-2026-001',t:'市财政局专项资金管理办法'}]}
+];
+
+function renderQA(){
+  $('#chat').innerHTML='';
+  QA_SEED.forEach(m=>addMsg(m.who,m.text,m.sources));
+}
+
+function addMsg(who,text,sources){
+  const el=document.createElement('div');
+  el.className='msg '+who;
+  el.innerHTML=`<div class="m-avatar">${who==='ai'?'政':state.user.short}</div>
+    <div class="bubble"><div class="msg-body"></div></div>`;
+  $('#chat').appendChild(el);
+  if(text) el.querySelector('.msg-body').textContent=text;
+  if(sources&&sources.length) appendSources(el.querySelector('.bubble'),sources);
+  $('#chat').scrollTop=$('#chat').scrollHeight;
+  return el;
+}
+
+function appendSources(bubble,sources){
+  const wrap=document.createElement('div');
+  wrap.className='sources';
+  wrap.innerHTML=`<div class="s-label">引用来源</div>`+sources.map((s,i)=>
+    `<div class="source-link" data-src="${s.n}"><span class="num">${i+1}</span><span>${s.t}</span><span class="tag">${s.n}</span></div>`).join('');
+  bubble.appendChild(wrap);
+  $$('.source-link',wrap).forEach(l=>l.onclick=()=>openDoc(l.dataset.src,'qa'));
+}
+
+let qaBusy=false;
+$('#qaSend').onclick=sendQuestion;
+$('#qaInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendQuestion();}});
+
+function sendQuestion(){
+  if(qaBusy)return;
+  const input=$('#qaInput'); const q=input.value.trim();
+  if(!q){toast('请输入问题','warn');return;}
+  input.value='';
+  addMsg('user',q);
+  const ai=addMsg('ai','');
+  const body=ai.querySelector('.msg-body');
+  body.classList.add('typing');
+  qaBusy=true;
+  const answer=state.degraded
+    ? `当前向量检索不可用，已使用关键词检索。根据可读范围内的材料，「${q}」相关要点如下：专项资金应当专款专用、单独核算，严格履行审批程序[1]。降级结果可能不完整，建议稍后重试完整检索。`
+    : `根据检索到的材料，「${q}」的要点如下：专项资金实行专款专用、单独核算，任何单位和个人不得挤占、挪用[1]；涉及资金使用须履行审批程序并留存凭证[2]。具体范围以《市财政局专项资金管理办法》为准。`;
+  const srcs=state.degraded
+    ? [{n:'D-2026-001',t:'市财政局专项资金管理办法'}]
+    : [{n:'D-2026-001',t:'市财政局专项资金管理办法'},{n:'D-2026-004',t:'政府采购项目履约验收细则'}];
+  typeInto(body,answer,()=>{
+    body.classList.remove('typing');
+    appendSources(ai.querySelector('.bubble'),srcs);
+    qaBusy=false;
+  },18);
+}
+
+/* ==================== 起草 ==================== */
+const SAMPLE_DRAFT=`关于开展专项资金检查的通知
+
+各有关科室：
+
+为进一步规范专项资金管理，提高资金使用效益，根据《市财政局专项资金管理办法》有关规定，经研究，决定开展专项资金使用情况检查。现将有关事项通知如下：
+
+一、检查目的
+全面掌握专项资金使用情况，查找和纠正资金管理中的问题，确保专款专用、安全规范。
+
+二、检查范围
+本次检查覆盖近一年度立项的各类专项资金项目，重点检查资金拨付、使用和核算情况。
+
+三、时间安排
+自查阶段为即日起至本月底；集中检查阶段由综合科牵头组织，具体时间另行通知。
+
+四、工作要求
+各科室要高度重视，如实提供资料，对发现的问题立行立改。检查结果将作为后续资金安排的重要依据。
+
+特此通知。`;
+
+function setDraftStep(n){
+  $$('#draftSteps .step').forEach((s,i)=>{
+    s.classList.toggle('done',i<n-1);
+    s.classList.toggle('active',i===n-1);
+  });
+}
+
+$('#draftDemo').onclick=()=>{$('#draftPoints').value='起草一份关于开展专项资金检查的通知，包含目的、检查范围、时间安排和工作要求。';};
+
+$('#draftGen').onclick=()=>{
+  const points=$('#draftPoints').value.trim();
+  if(!points){toast('请先输入起草要点','warn');return;}
+  const out=$('#draftOutput');
+  out.innerHTML=''; out.classList.add('typing');
+  $('#draftConfirm').classList.add('hidden');
+  setDraftStep(2);
+  typeInto(out,SAMPLE_DRAFT,()=>{
+    out.classList.remove('typing');
+    $('#draftEdit').value=SAMPLE_DRAFT;
+    $('#draftConfirm').classList.remove('hidden');
+    setDraftStep(3);
+    toast('初稿已生成，等待人工确认','ok');
+  },12);
+};
+
+$('#draftRegen').onclick=()=>{$('#draftGen').click();};
+$('#draftCancel').onclick=()=>{
+  modal({title:'放弃本次起草？',body:'放弃后本次初稿将标记为已取消，不会保存。',ok:'放弃',danger:true,onOk:()=>{
+    $('#draftConfirm').classList.add('hidden'); $('#draftOutput').innerHTML='<span class="placeholder">已放弃本次起草。</span>';
+    setDraftStep(1); toast('已放弃','warn');
+  }});
+};
+$('#draftSave').onclick=()=>{
+  const content=$('#draftEdit').value.trim();
+  if(!content){toast('定稿内容不能为空','warn');return;}
+  modal({title:'确认保存定稿？',body:'保存后将记录 AI 初稿与本次人工修改差异，并写入审计。',ok:'确认保存',onOk:()=>{
+    $('#draftConfirm').classList.add('hidden');
+    $('#draftOutput').textContent=content;
+    setDraftStep(4);
+    toast('定稿已保存，差异已记录','ok');
+  }});
+};
+
+function openDraft(id){
+  const d=DRAFTS.find(x=>x.id===id);
+  showView('draft');
+  $('#draftPoints').value='（来自草稿 '+d.id+'：'+d.title+'）';
+  $('#draftOutput').textContent=SAMPLE_DRAFT;
+  if(d.status==='awaiting_confirm'){
+    $('#draftEdit').value=SAMPLE_DRAFT;
+    $('#draftConfirm').classList.remove('hidden');
+    setDraftStep(3);
+  }else if(d.status==='saved'){
+    $('#draftConfirm').classList.add('hidden');
+    setDraftStep(4);
+  }else{
+    $('#draftConfirm').classList.add('hidden');
+    setDraftStep(1);
+  }
+}
+
+function renderDrafts(){
+  $('#draftTable').innerHTML=`<thead><tr><th>标题</th><th>状态</th><th>更新时间</th><th>负责人</th><th>操作</th></tr></thead><tbody>`+
+    DRAFTS.map(d=>`<tr><td>${d.title}</td><td>${draftBadge(d.status)}</td><td class="muted">${d.updated}</td><td>${d.owner}</td>
+      <td><button class="btn btn-sm btn-ghost" onclick="openDraft('${d.id}')">${d.status==='awaiting_confirm'?'继续确认':'查看'}</button></td></tr>`).join('')+`</tbody>`;
+}
+
+/* ==================== 格式校验 ==================== */
+const REVIEW_SAMPLE=`关于开展专项资金检查的通知
+
+各有关科室：
+
+为进一步规范专项资金管理，经研究决定开展专项资金检查。
+
+一、检查目的
+全面掌握专项资金使用情况。
+
+二、检查范围
+覆盖近一年度立项的各类专项资金项目。
+
+三、时间安排
+自查阶段为即日起至本月底。
+
+四、工作要求
+各科室要高度重视，如实提供资料。
+
+特此通知。`;
+
+$('#reviewDemo').onclick=()=>{$('#reviewText').value=REVIEW_SAMPLE;};
+
+$('#reviewRun').onclick=()=>{
+  const txt=$('#reviewText').value.trim();
+  if(!txt){toast('请先输入或粘贴文稿','warn');return;}
+  const issues=[
+    {type:'err',rule:'FMT-001',loc:'标题',msg:'标题缺少发文机关，应为「XX市财政局关于开展专项资金检查的通知」。'},
+    {type:'err',rule:'FMT-004',loc:'正文',msg:'缺少成文日期与发文机关署名。'},
+    {type:'warn',rule:'SEM-012',loc:'第一段',msg:'建议补充发文依据，如「根据《…》有关规定」。'},
+    {type:'warn',rule:'SEM-020',loc:'一、检查目的',msg:'表述偏简，建议补充检查目标与预期成效。'},
+    {type:'warn',rule:'SEM-031',loc:'四、工作要求',msg:'建议明确责任分工与整改时限。'}
+  ];
+  $('#reviewResult').innerHTML=`
+    <div class="row" style="margin-bottom:12px">
+      <span class="badge st-err">硬性问题 ${issues.filter(i=>i.type==='err').length}</span>
+      <span class="badge st-warn">修改建议 ${issues.filter(i=>i.type==='warn').length}</span>
+    </div>`+
+    issues.map(i=>`<div class="issue ${i.type}">
+      <div class="ih"><span class="badge ${i.type==='err'?'st-err':'st-warn'}">${i.type==='err'?'问题':'建议'}</span>
+      <span class="loc">${i.rule} · ${i.loc}</span></div>
+      <div class="msg">${i.msg}</div></div>`).join('')+
+    `<div class="tag" style="margin-top:10px">以上仅为建议，未自动修改原文。</div>`;
+  toast('校验完成：2 个硬性问题，3 条建议','warn');
+};
+
+/* ==================== 审批与导出 ==================== */
+function renderApprove(){
+  const list=visibleDocs().slice(0,4);
+  $('#approveTable').innerHTML=`<thead><tr><th>标题</th><th>科室</th><th>密级</th><th>状态</th><th>操作</th></tr></thead><tbody>`+
+    list.map(d=>`<tr><td>${d.title}</td><td>${d.deptName}</td><td>${levelBadge(d.level)}</td><td><span class="badge st-warn">待审批</span></td>
+      <td><button class="btn btn-sm btn-ghost" onclick="toast('已跳转业务系统（原型模拟）','')">去审批</button></td></tr>`).join('')+`</tbody>`;
+
+  $('#exportDoc').innerHTML=visibleDocs().map(d=>`<option value="${d.id}">${d.title}</option>`).join('');
+  renderExports();
+}
+
+function renderExports(){
+  $('#exportTable').innerHTML=`<thead><tr><th>时间</th><th>文件</th><th>格式</th><th>操作人</th><th>水印</th></tr></thead><tbody>`+
+    (state.exports.length?state.exports.map(e=>`<tr><td class="muted">${e.time}</td><td>${e.title}</td><td>${e.fmt}</td><td>${state.user.name}</td><td><span class="badge st-ok">已添加</span></td></tr>`).join('')
+      :`<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">暂无导出记录</td></tr>`)+`</tbody>`;
+}
+
+$('#exportBtn').onclick=()=>{
+  const id=$('#exportDoc').value; const d=DOCS.find(x=>x.id===id);
+  if(!d){toast('请选择文档','warn');return;}
+  modal({title:'确认导出',body:`将导出「${d.title}」（${d.fmt||'PDF'}）。<br><br>导出文件会添加水印：<b>${state.user.name} · ${new Date().toLocaleString('zh-CN')}</b>，并记录审计。`,ok:'确认导出',onOk:()=>{
+    state.exports.unshift({time:new Date().toLocaleString('zh-CN'),title:d.title,fmt:'PDF'});
+    renderExports();
+    toast('导出成功，已加水印并记录审计','ok');
+  }});
+};
+
+/* ==================== 知识库管理 ==================== */
+function renderKB(){
+  const kw=($('#kbSearch')?.value||'').trim();
+  const st=$('#kbStatus')?.value||'';
+  let list=DOCS.map(d=>({...d,offline:state.kbOffline.has(d.id)}));
+  if(kw) list=list.filter(d=>d.title.includes(kw));
+  if(st) list=list.filter(d=> st==='offline'?d.offline : (!d.offline && d.status===st));
+  $('#kbTable').innerHTML=`<thead><tr><th>标题</th><th>科室</th><th>密级</th><th>索引状态</th><th>版本</th><th>更新时间</th><th>操作</th></tr></thead><tbody>`+
+    list.map(d=>`<tr>
+      <td>${d.title}</td><td>${d.deptName}</td><td>${levelBadge(d.level)}</td>
+      <td>${d.offline?'<span class="badge st-idle">已下线</span>':'<span class="badge st-ok">已索引</span>'}</td>
+      <td>v${d.version}</td><td class="muted">${d.updated}</td>
+      <td>${d.offline
+        ? `<span class="tag">不可检索</span>`
+        : `<button class="btn btn-sm btn-ghost" data-offline="${d.id}">下线</button>
+           <button class="btn btn-sm btn-ghost" data-reindex="${d.id}">重建索引</button>`}</td>
+    </tr>`).join('')+`</tbody>`;
+  $$('[data-offline]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.offline; const d=DOCS.find(x=>x.id===id);
+    modal({title:'确认下线？',body:`下线「${d.title}」后将不再被检索到，操作会记录审计。`,ok:'确认下线',danger:true,onOk:()=>{
+      state.kbOffline.add(id); renderKB(); toast('已下线','warn');
+    }});
+  });
+  $$('[data-reindex]').forEach(b=>b.onclick=()=>{
+    toast('已投递重建索引任务，处理中…','');
+  });
+}
+
+$('#kbSearch').addEventListener('input',renderKB);
+$('#kbStatus').addEventListener('change',renderKB);
+
+$('#kbUpload').onclick=()=>{
+  modal({title:'上传文档',body:`选择文件后异步解析入库，不阻塞当前操作。<div class="tag" style="margin-top:10px">支持 docx / pdf / xlsx，扫描件自动 OCR</div>`,ok:'开始上传',cancel:'关闭',onOk:()=>{
+    toast('上传中，已进入解析队列…','');
+    setTimeout(()=>toast('上传完成，任务 TSK-8822 已创建','ok'),1200);
+  }});
+};
+
+/* ==================== 任务监控 ==================== */
+function renderTasks(){
+  const counts={parsing:0,indexing:0,success:0,failed:0,dead:0};
+  TASKS.forEach(t=>counts[t.status]=(counts[t.status]||0)+1);
+  $('#taskStats').innerHTML=[
+    {n:counts.parsing+counts.indexing,l:'进行中',accent:false},
+    {n:counts.success,l:'成功',accent:false},
+    {n:counts.failed,l:'失败可重试',accent:true},
+    {n:counts.dead,l:'死信',accent:true}
+  ].map(s=>`<div class="stat ${s.accent?'accent':''}"><div class="n">${s.n}</div><div class="l">${s.l}</div></div>`).join('');
+
+  $('#taskTable').innerHTML=`<thead><tr><th>任务号</th><th>文件</th><th>状态</th><th>重试</th><th>耗时</th><th>操作</th></tr></thead><tbody>`+
+    TASKS.map(t=>`<tr class="${t.status==='dead'?'dead':''}">
+      <td class="muted">${t.id}</td><td>${t.file}</td><td>${taskBadge(t.status)}</td>
+      <td>${t.retry}</td><td class="muted">${t.elapsed}</td>
+      <td>${t.status==='dead'||t.status==='failed'
+        ? `<button class="btn btn-sm btn-red" data-retry="${t.id}">重试</button><button class="btn btn-sm btn-ghost" data-detail="${t.id}">详情</button>`
+        : `<button class="btn btn-sm btn-ghost" data-detail="${t.id}">详情</button>`}</td>
+    </tr>`).join('')+`</tbody>`;
+  $$('[data-retry]').forEach(b=>b.onclick=()=>{
+    const t=TASKS.find(x=>x.id===b.dataset.retry);
+    modal({title:'重新投递任务？',body:`任务 ${t.id} 将重新进入解析队列，重试计数将累加。`,ok:'重新投递',onOk:()=>{
+      t.status='parsing'; t.retry+=1; t.elapsed='0s'; renderTasks(); toast('已重新投递','ok');
+    }});
+  });
+  $$('[data-detail]').forEach(b=>b.onclick=()=>{
+    const t=TASKS.find(x=>x.id===b.dataset.detail);
+    modal({title:'任务详情',body:`<div class="tag">${t.id}</div><p style="margin:10px 0 0">文件：${t.file}<br>状态：${t.status}<br>重试次数：${t.retry}</p>`,ok:'关闭',cancel:'',onOk:()=>{}});
+  });
+}
+
+/* ==================== 配置 ==================== */
+$$('[data-toggle]').forEach(t=>t.onclick=()=>t.classList.toggle('on'));
+$('#configSave').onclick=()=>toast('配置已保存，变更已记录审计','ok');
+
+/* ==================== 审计 ==================== */
+function renderAudit(){
+  const u=($('#auditUser')?.value||'').trim();
+  const a=$('#auditAction')?.value||'';
+  let list=AUDITS.filter(x=>(!u||x.user.includes(u))&&(!a||x.action===a));
+  // 负责人只看本部门（原型简化：按角色过滤演示）
+  if(state.role==='manager') list=list.filter(x=>x.role!=='管理员');
+  $('#auditCount').textContent='共 '+list.length+' 条';
+  $('#auditScope').textContent=state.role==='manager'?'本部门审计记录（负责人范围）':'全链路审计记录（管理员全局）';
+  $('#auditTable').innerHTML=`<thead><tr><th>时间</th><th>用户</th><th>角色</th><th>动作</th><th>输入摘要</th><th>召回文档</th><th>耗时</th><th>降级</th><th>结果</th></tr></thead><tbody>`+
+    list.map(x=>`<tr>
+      <td class="muted" style="white-space:nowrap">${x.time}</td><td>${x.user}</td><td>${x.role}</td>
+      <td><span class="tag">${x.action}</span></td><td>${x.input}</td><td class="muted">${x.docs}</td>
+      <td>${x.ms?x.ms+'ms':'—'}</td>
+      <td>${x.degraded?'<span class="badge st-warn">是</span>':'<span class="badge st-idle">否</span>'}</td>
+      <td>${x.result==='ok'?'<span class="badge st-ok">成功</span>':'<span class="badge st-err">错误</span>'}</td>
+    </tr>`).join('')+`</tbody>`;
+}
+$('#auditFilter').onclick=renderAudit;
+
+/* ==================== 异常页 ==================== */
+function showError(code,title,desc){
+  $('#errCode').textContent=code;
+  $('#errTitle').textContent=title;
+  $('#errDesc').textContent=desc;
+  showView('error',true);
+}
+
+/* ==================== 视图切换钩子 ==================== */
+const renderHooks={search:renderSearch,qa:renderQA,drafts:renderDrafts,approve:renderApprove,
+  kb:renderKB,tasks:renderTasks,audit:renderAudit,dashboard:renderDashboard};
+const origShowView=showView;
+showView=function(id,keepNav){
+  origShowView(id,keepNav);
+  if(renderHooks[id]) renderHooks[id]();
+};
+
+/* ==================== 初始化 ==================== */
+renderLogin();
+$('#reviewDemo').click();
+</script>
+</body>
+</html>
