@@ -101,3 +101,31 @@ export interface ToastItem {
   msg: string
   type: '' | 'ok' | 'warn' | 'err'
 }
+
+/** 统一后的检索结果：后端命中与 mock 回退都转成这个结构。 */
+export interface SearchResultItem {
+  docId: string
+  title: string
+  snippet: string
+  deptId: string
+  deptName: string
+  level: number
+  score: number
+  seq?: number
+}
+
+/** 统一后的文档详情：后端接口与 mock 回退都转成这个结构。 */
+export interface DocDetail {
+  docId: string
+  title: string
+  deptId: string
+  deptName: string
+  level: number
+  docType: string | null
+  pageCount: number | null
+  chunkCount: number
+  indexStatus: string
+  version: number
+  createdAt: string
+  fragments: string[]
+}

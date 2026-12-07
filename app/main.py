@@ -4,9 +4,11 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from . import audit, db, redis_client
 from .api.health import router as health_router
+from .api.kb import router as kb_router
 from .errors import AppError, app_error_handler, unhandled_error_handler
 from .logging import setup_logging, trace_id_ctx
 from .settings import settings
@@ -40,6 +42,15 @@ app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(Exception, unhandled_error_handler)
 
+# 仅开发期需要：前端 5173 直连 8010。生产同源部署时 cors_origins 置空。
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
 
 @app.middleware("http")
 async def trace_middleware(request: Request, call_next):
@@ -54,3 +65,4 @@ async def trace_middleware(request: Request, call_next):
 
 
 app.include_router(health_router)
+app.include_router(kb_router)

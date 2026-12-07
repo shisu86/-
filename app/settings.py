@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     audit_pool_min_size: int = 1
     audit_pool_max_size: int = 4
 
+    # 文件上传：落盘目录与单文件大小上限（默认 200MB）
+    upload_dir: str = "./data/uploads"
+    max_upload_size: int = 200 * 1024 * 1024
+
+    # 开发期前端跨域直连；生产由 Nginx 同源托管时置空
+    cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+
 
 @lru_cache
 def get_settings() -> Settings:

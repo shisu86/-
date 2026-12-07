@@ -6,6 +6,7 @@
  * 约定：函数一律返回 Promise，调用方按异步处理；返回对象做浅拷贝，
  * 避免页面修改 mock 常量污染后续请求。
  */
+import { DEPT_NAME } from '../utils/labels'
 import {
   AUDITS,
   DOCS,
@@ -18,14 +19,17 @@ import {
 import type {
   AuditItem,
   Doc,
+  DocDetail,
   Draft,
   ReviewIssue,
   Role,
   RoleKey,
   SearchParams,
+  SearchResultItem,
   Source,
   TaskItem,
 } from '../types'
+import { request } from './http'
 
 /** 模拟网络延迟，让加载态、打字机等交互在开发时可见。 */
 const delay = (ms = 150) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -168,6 +172,124 @@ export async function saveConfig(payload: Record<string, unknown>): Promise<void
 export async function retryTask(id: string): Promise<void> {
   void id
   await delay(120)
+}
+
+// ---------------------------------------------------------------- 真实接口
+// 以下函数直接调用 Python 服务；失败抛 ApiError，由页面决定是否回退 mock。
+
+interface BackendSearchHit {
+  doc_id: string
+  title: string
+  chunk_id: string
+  seq: number
+  page_no: number | null
+  snippet: string
+  dept_id: string
+  security_level: number
+  score: number
+}
+
+interface BackendDocument {
+  doc_id: string
+  title: string
+  dept_id: string
+  security_level: number
+  doc_type: string | null
+  page_count: number | null
+  chunk_count: number
+  index_status: string
+  version: number
+  created_at: string
+}
+
+/** 权限感知检索。 */
+export async function searchChunks(
+  params: SearchParams,
+): Promise<{ degraded: boolean; total: number; hits: SearchResultItem[] }> {
+  const body = await request<{ degraded: boolean; total: number; hits: BackendSearchHit[] }>(
+    '/v1/kb/search',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        query: params.keyword ?? '',
+        dept_id: params.dept || undefined,
+        security_level: params.level ?? undefined,
+        doc_type: params.type || undefined,
+        top_k: 20,
+      }),
+    },
+  )
+  return {
+    degraded: body.degraded,
+    total: body.total,
+    hits: body.hits.map((hit) => ({
+      docId: hit.doc_id,
+      title: hit.title,
+      snippet: hit.snippet,
+      deptId: hit.dept_id,
+      deptName: DEPT_NAME[hit.dept_id] ?? hit.dept_id,
+      level: hit.security_level,
+      score: hit.score,
+      seq: hit.seq,
+    })),
+  }
+}
+
+/** 文档详情：元数据 + 前 3 个切片。 */
+export async function fetchDocumentDetail(docId: string): Promise<DocDetail> {
+  const doc = await request<BackendDocument>(`/v1/kb/documents/${docId}`)
+  const chunks = await request<{ items: { content: string }[] }>(
+    `/v1/kb/documents/${docId}/chunks?page=1&size=3`,
+  )
+  return {
+    docId: doc.doc_id,
+    title: doc.title,
+    deptId: doc.dept_id,
+    deptName: DEPT_NAME[doc.dept_id] ?? doc.dept_id,
+    level: doc.security_level,
+    docType: doc.doc_type,
+    pageCount: doc.page_count,
+    chunkCount: doc.chunk_count,
+    indexStatus: doc.index_status,
+    version: doc.version,
+    createdAt: doc.created_at.slice(0, 10),
+    fragments: chunks.items.map((item) => item.content),
+  }
+}
+
+/** mock 文档转统一详情结构，供后端不可用时回退。 */
+export function toMockDocDetail(doc: Doc): DocDetail {
+  return {
+    docId: doc.id,
+    title: doc.title,
+    deptId: doc.dept,
+    deptName: doc.deptName,
+    level: doc.level,
+    docType: doc.type,
+    pageCount: doc.pages,
+    chunkCount: doc.chunks,
+    indexStatus: doc.status,
+    version: doc.version,
+    createdAt: doc.updated,
+    fragments: [
+      doc.excerpt,
+      '相关工作要求应当严格按照文件规定执行，涉及资金使用的，须履行审批程序并留存凭证。',
+      `本文件由${doc.deptName}负责解释，自印发之日起施行。`,
+    ],
+  }
+}
+
+/** mock 文档转检索结果，供空关键词或后端不可用时展示。 */
+export function toMockSearchItem(doc: Doc, index: number): SearchResultItem {
+  return {
+    docId: doc.id,
+    title: doc.title,
+    snippet: doc.excerpt,
+    deptId: doc.dept,
+    deptName: doc.deptName,
+    level: doc.level,
+    score: Math.max(0.1, (96 - index * 7) / 100),
+  }
 }
 
 export type { RoleKey }

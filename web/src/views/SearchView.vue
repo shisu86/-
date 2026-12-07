@@ -57,20 +57,24 @@
       <div style="margin-bottom:10px;font-size:12px;color:var(--muted)">
         共 {{ results.length }} 条结果，已按权限过滤
       </div>
-      <div v-for="(doc, index) in results" :key="doc.id" class="result" @click="openDoc(doc.id)">
+      <div
+        v-for="(item, index) in results"
+        :key="item.docId + '-' + (item.seq ?? index)"
+        class="result"
+        @click="openDoc(item.docId)"
+      >
         <h4>
-          {{ doc.title }}
-          <span class="badge" :class="LEVEL_CLS[doc.level]">{{ LEVEL[doc.level] }}</span>
-          <span class="tag">{{ doc.type.toUpperCase() }}</span>
+          {{ item.title }}
+          <span class="badge" :class="LEVEL_CLS[item.level]">{{ LEVEL[item.level] }}</span>
+          <span v-if="item.seq" class="tag">片段 {{ item.seq }}</span>
         </h4>
-        <div class="excerpt" v-html="highlight(doc.excerpt, keyword)"></div>
+        <div class="excerpt" v-html="highlight(item.snippet, keyword)"></div>
         <div class="meta">
-          <span>{{ doc.deptName }}</span><span>·</span><span>{{ doc.pages }} 页</span><span>·</span>
-          <span>{{ doc.chunks }} 个切片</span>
+          <span>{{ item.deptName }}</span>
           <span style="flex:1"></span>
           <span class="score">
-            相关度 {{ 96 - index * 7 }}%
-            <span class="track"><span class="fill" :style="{ width: 96 - index * 7 + '%' }"></span></span>
+            相关度 {{ scorePercent(item.score) }}%
+            <span class="track"><span class="fill" :style="{ width: scorePercent(item.score) + '%' }"></span></span>
           </span>
         </div>
       </div>
@@ -82,16 +86,17 @@
 /**
  * 知识检索。
  *
- * doSearch 拿到结果后再经过 visibleDocs 收窄。这一步在 mock 阶段模拟
- * 「服务端检索层已按权限过滤」；真实实现中权限条件必须下推到检索层，
- * 前端这份过滤只用于演示，不能当作安全兜底。
+ * 有关键词时调用后端 /v1/kb/search，权限由服务端下推；
+ * 空关键词或后端不可用时回退 mock，保证没有后端也能演示页面。
+ * 真实接口返回的是片段级命中，因此列表按片段展示。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { searchDocs } from '../api'
+import { fetchDocs, searchChunks, searchDocs, toMockSearchItem } from '../api'
+import { ApiError } from '../api/http'
 import { auth } from '../stores/auth'
 import { ui } from '../stores/ui'
-import type { Doc } from '../types'
+import type { SearchResultItem } from '../types'
 import { visibleDocs } from '../utils/access'
 import { LEVEL, LEVEL_CLS } from '../utils/labels'
 
@@ -100,22 +105,42 @@ const keyword = ref('')
 const dept = ref('')
 const level = ref('')
 const type = ref('')
-const results = ref<Doc[]>([])
+const results = ref<SearchResultItem[]>([])
 const loading = ref(false)
 const user = computed(() => auth.user!)
 
 async function doSearch() {
+  const word = keyword.value.trim()
+
+  // 空关键词：展示可读范围内的全部文档，与原型行为一致
+  if (!word) {
+    const docs = visibleDocs(user.value, await fetchDocs())
+    results.value = docs.map(toMockSearchItem)
+    return
+  }
+
   loading.value = true
+  const params = {
+    keyword: word,
+    dept: dept.value || undefined,
+    level: level.value ? Number(level.value) : undefined,
+    type: type.value || undefined,
+  }
   try {
-    const params = {
-      keyword: keyword.value,
-      dept: dept.value || undefined,
-      level: level.value ? Number(level.value) : undefined,
-      type: type.value || undefined,
+    const response = await searchChunks(params)
+    results.value = response.hits
+  } catch (error) {
+    // 越权参数：直接进 403 页，不回退
+    if (error instanceof ApiError && error.status === 403) {
+      router.push({
+        path: '/error',
+        query: { code: '403', title: '无权访问', desc: error.message },
+      })
+      return
     }
-    const list = await searchDocs(params)
-    // mock 阶段用 visibleDocs 模拟「服务端检索层已按权限过滤」的结果
-    results.value = visibleDocs(user.value, list)
+    // 无 Token 或后端不可用：回退 mock 演示
+    const docs = visibleDocs(user.value, await searchDocs(params))
+    results.value = docs.map(toMockSearchItem)
   } finally {
     loading.value = false
   }
@@ -134,6 +159,11 @@ function showForbidden() {
       desc: '该文件不在你的可读范围内，或密级超过你的上限。系统已在检索层拦截，未返回任何越权内容。',
     },
   })
+}
+
+/** 后端 score 是 0-1 的相似度，mock 是 0-100，这里统一成百分比。 */
+function scorePercent(score: number): number {
+  return Math.round(score <= 1 ? score * 100 : score)
 }
 
 function escapeHtml(text: string): string {

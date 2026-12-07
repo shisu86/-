@@ -1,0 +1,71 @@
+"""知识库相关请求/响应模型，字段与 docs/05 接口契约保持一致。"""
+from pydantic import BaseModel, Field
+
+
+class SearchRequest(BaseModel):
+    """权限感知检索请求。dept_id / security_level 只能收窄服务端算出的范围。"""
+
+    request_id: str | None = None
+    query: str = Field(min_length=1, max_length=500)
+    dept_id: str | None = None
+    security_level: int | None = Field(default=None, ge=1, le=4)
+    doc_type: str | None = None
+    top_k: int = Field(default=20, ge=1, le=50)
+
+
+class SearchHit(BaseModel):
+    doc_id: str
+    title: str
+    chunk_id: str
+    seq: int
+    page_no: int | None = None
+    snippet: str
+    dept_id: str
+    security_level: int
+    score: float
+
+
+class SearchResponse(BaseModel):
+    code: int = 0
+    request_id: str | None = None
+    degraded: bool = False
+    total: int
+    hits: list[SearchHit]
+
+
+class ChunkItem(BaseModel):
+    chunk_id: str
+    seq: int
+    page_no: int | None = None
+    content: str
+    token_count: int
+
+
+class ChunkPage(BaseModel):
+    total: int
+    page: int
+    size: int
+    items: list[ChunkItem]
+
+
+class UploadResponse(BaseModel):
+    code: int = 0
+    task_id: str
+    request_id: str
+    doc_id: str | None = None
+    dedup: bool = False
+
+
+class DocumentDetail(BaseModel):
+    """文档元数据；切片正文通过 chunks 接口分页获取，不内嵌。"""
+
+    doc_id: str
+    title: str
+    dept_id: str
+    security_level: int
+    doc_type: str | None = None
+    page_count: int | None = None
+    chunk_count: int
+    index_status: str
+    version: int
+    created_at: str

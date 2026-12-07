@@ -8,8 +8,9 @@
 
 - M1/M2：需求与设计文档定稿（docs/01–13）
 - M3 阶段 A：基础设施已完成（脚手架、配置、DB、JWT 验签、审计、健康检查、DDL）
-- 前端：按 `prototype/index.html` 完成 Vue 3 + Vite + TS 工程化（`web/`，当前使用 mock 数据）
-- 下一阶段：B 知识入库
+- M3 阶段 B1：上传入库（docx 解析、切片、写库）、PG 关键词检索、文档详情与切片接口
+- 前端：Vue 3 + Vite + TS（`web/`），检索与详情已接真实接口，其余页面仍为 mock
+- 下一阶段：B2 完整入库（Celery、pdf/xlsx、向量化、Milvus/ES 双索引）
 
 ## 开发环境
 
@@ -33,6 +34,18 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
+### 开发用 JWT
+
+AI 服务只验签、不签发。本机联调先用脚本模拟 Java 认证中心：
+
+```bash
+.venv/Scripts/python scripts/dev_token.py
+```
+
+会生成 `keys/dev_public.pem`、`keys/dev_tokens.json` 和 `web/public/dev-tokens.json`。
+把 `.env` 中的 `JWT_PUBLIC_KEY_PATH` 指向 `keys/dev_public.pem`。
+上述密钥与 Token 均在 `.gitignore` 中，不会入仓，也不用于生产。
+
 ### 前端
 
 ```bash
@@ -50,6 +63,15 @@ npm run build      # 产物在 web/dist，可由内网静态服务器托管
 curl http://127.0.0.1:8010/healthz
 curl http://127.0.0.1:8010/readyz
 .venv/Scripts/python -m pytest -q
+```
+
+检索接口示例（Token 取自 `keys/dev_tokens.json`）：
+
+```bash
+curl -X POST http://127.0.0.1:8010/v1/kb/search \
+  -H "Authorization: Bearer <clerk-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"专项资金"}'
 ```
 
 ## 配置

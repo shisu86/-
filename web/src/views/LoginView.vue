@@ -50,8 +50,8 @@ onMounted(async () => {
   roles.value = await fetchRoles()
 })
 
-function enter(key: RoleKey) {
-  auth.login(key)
+async function enter(key: RoleKey) {
+  await auth.login(key)
   toast('已进入：' + auth.user?.title, 'ok')
   router.push('/dashboard')
 }

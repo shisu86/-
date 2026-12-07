@@ -14,3 +14,9 @@ web/dist/
 
 # AI 会话工作上下文，不属于项目正式内容
 .claude/
+
+# 上传文件与本地开发数据
+data/
+
+# 开发用 JWT，由 scripts/dev_token.py 生成，禁止入仓
+web/public/dev-tokens.json
