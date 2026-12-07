@@ -69,3 +69,10 @@ class DocumentDetail(BaseModel):
     index_status: str
     version: int
     created_at: str
+
+
+class DocumentListPage(BaseModel):
+    total: int
+    page: int
+    size: int
+    items: list[DocumentDetail]

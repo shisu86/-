@@ -20,6 +20,7 @@ from ..schemas.kb import (
     ChunkItem,
     ChunkPage,
     DocumentDetail,
+    DocumentListPage,
     SearchHit,
     SearchRequest,
     SearchResponse,
@@ -305,6 +306,82 @@ async def search_documents(
         total=total,
         hits=[SearchHit(**hit) for hit in hits],
     )
+
+
+# ---------------------------------------------------------------- 文档列表
+
+@router.get("/documents", response_model=DocumentListPage)
+async def list_documents(
+    dept_id: str | None = None,
+    security_level: int | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    page: int = 1,
+    size: int = 20,
+    user: UserCtx = Depends(get_current_user),
+) -> DocumentListPage:
+    """文档列表：自动按调用者可读范围过滤，管理端与知识库页共用。"""
+    if page < 1:
+        raise AppError(400, "ERR_INVALID_ARGUMENT", "page 必须大于 0")
+    if not 1 <= size <= 100:
+        raise AppError(400, "ERR_INVALID_ARGUMENT", "size 必须在 1-100 之间")
+    if dept_id:
+        _ensure_dept(user, dept_id)
+
+    params: list[object] = []
+    conditions: list[str] = []
+
+    # 权限条件：与检索保持同一套规则
+    if "*" not in user.dept_scope:
+        params.append(list(user.dept_scope))
+        conditions.append(f"dept_id = ANY(${len(params)}::text[])")
+    params.append(user.max_level)
+    conditions.append(f"security_level <= ${len(params)}")
+
+    if dept_id:
+        params.append(dept_id)
+        conditions.append(f"dept_id = ${len(params)}")
+    if security_level is not None:
+        params.append(min(security_level, user.max_level))
+        conditions.append(f"security_level <= ${len(params)}")
+    if status:
+        params.append(status)
+        conditions.append(f"index_status = ${len(params)}")
+    if q:
+        params.append(f"%{q.strip()}%")
+        conditions.append(f"title ILIKE ${len(params)}")
+
+    where = " AND ".join(conditions) if conditions else "TRUE"
+    params.extend([size, (page - 1) * size])
+
+    rows = await _get_pool().fetch(
+        f"""SELECT id, title, dept_id, security_level, doc_type, page_count,
+                   chunk_count, index_status, version, created_at,
+                   COUNT(*) OVER() AS total
+              FROM document
+             WHERE {where}
+             ORDER BY created_at DESC
+             LIMIT ${len(params) - 1} OFFSET ${len(params)}""",
+        *params,
+    )
+
+    total = int(rows[0]["total"]) if rows else 0
+    items = [
+        DocumentDetail(
+            doc_id=str(row["id"]),
+            title=row["title"],
+            dept_id=row["dept_id"],
+            security_level=row["security_level"],
+            doc_type=row["doc_type"],
+            page_count=row["page_count"],
+            chunk_count=row["chunk_count"],
+            index_status=row["index_status"],
+            version=row["version"],
+            created_at=row["created_at"].isoformat(),
+        )
+        for row in rows
+    ]
+    return DocumentListPage(total=total, page=page, size=size, items=items)
 
 
 # ---------------------------------------------------------------- 文档详情

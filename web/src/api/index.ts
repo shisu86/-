@@ -146,12 +146,15 @@ export async function reindexDocument(id: string): Promise<void> {
   await delay(120)
 }
 
-/** 上传文档：返回任务号，页面据此提示「已进入解析队列」。 */
-export async function uploadDocument(fileName: string, size: number): Promise<{ taskId: string }> {
-  void fileName
-  void size
-  await delay(120)
-  return { taskId: 'TSK-8822' }
+/** 上传文档：multipart 直传，后端同步解析入库。 */
+export async function uploadDocument(
+  form: FormData,
+): Promise<{ taskId: string; docId: string | null; dedup: boolean }> {
+  const body = await request<{ task_id: string; doc_id: string | null; dedup: boolean }>(
+    '/v1/kb/upload',
+    { method: 'POST', body: form },
+  )
+  return { taskId: body.task_id, docId: body.doc_id, dedup: body.dedup }
 }
 
 /** 导出文档：水印与审计由服务端完成，这里只返回成功标记。 */
@@ -235,12 +238,8 @@ export async function searchChunks(
   }
 }
 
-/** 文档详情：元数据 + 前 3 个切片。 */
-export async function fetchDocumentDetail(docId: string): Promise<DocDetail> {
-  const doc = await request<BackendDocument>(`/v1/kb/documents/${docId}`)
-  const chunks = await request<{ items: { content: string }[] }>(
-    `/v1/kb/documents/${docId}/chunks?page=1&size=3`,
-  )
+/** 后端文档对象转统一详情结构。 */
+function toDocDetail(doc: BackendDocument): DocDetail {
   return {
     docId: doc.doc_id,
     title: doc.title,
@@ -253,6 +252,44 @@ export async function fetchDocumentDetail(docId: string): Promise<DocDetail> {
     indexStatus: doc.index_status,
     version: doc.version,
     createdAt: doc.created_at.slice(0, 10),
+    fragments: [],
+  }
+}
+
+/** 文档列表：权限由服务端按 JWT 收窄。 */
+export async function listDocuments(
+  params: {
+    page?: number
+    size?: number
+    status?: string
+    keyword?: string
+    dept?: string
+    level?: number
+  } = {},
+): Promise<{ total: number; items: DocDetail[] }> {
+  const query = new URLSearchParams()
+  if (params.page) query.set('page', String(params.page))
+  if (params.size) query.set('size', String(params.size))
+  if (params.status) query.set('status', params.status)
+  if (params.keyword) query.set('q', params.keyword)
+  if (params.dept) query.set('dept_id', params.dept)
+  if (params.level) query.set('security_level', String(params.level))
+  const suffix = query.toString()
+
+  const body = await request<{ total: number; items: BackendDocument[] }>(
+    `/v1/kb/documents${suffix ? '?' + suffix : ''}`,
+  )
+  return { total: body.total, items: body.items.map(toDocDetail) }
+}
+
+/** 文档详情：元数据 + 前 3 个切片。 */
+export async function fetchDocumentDetail(docId: string): Promise<DocDetail> {
+  const doc = await request<BackendDocument>(`/v1/kb/documents/${docId}`)
+  const chunks = await request<{ items: { content: string }[] }>(
+    `/v1/kb/documents/${docId}/chunks?page=1&size=3`,
+  )
+  return {
+    ...toDocDetail(doc),
     fragments: chunks.items.map((item) => item.content),
   }
 }

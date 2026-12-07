@@ -5,7 +5,7 @@
         <h2>知识库管理</h2>
         <p>查看文档、下线、重建索引；所有操作留痕。</p>
       </div>
-      <button class="btn btn-primary" @click="upload">上传文档</button>
+      <button class="btn btn-primary" @click="showUpload = true">上传文档</button>
     </div>
 
     <div class="card card-pad">
@@ -31,7 +31,7 @@
               <td><span class="badge" :class="LEVEL_CLS[doc.level]">{{ LEVEL[doc.level] }}</span></td>
               <td>
                 <span v-if="isOffline(doc.id)" class="badge st-idle">已下线</span>
-                <span v-else class="badge st-ok">已索引</span>
+                <span v-else class="badge" :class="statusClass(doc.status)">{{ statusText(doc.status) }}</span>
               </td>
               <td>v{{ doc.version }}</td>
               <td class="muted">{{ doc.updated }}</td>
@@ -43,10 +43,17 @@
                 </template>
               </td>
             </tr>
+            <tr v-if="!filteredDocs.length">
+              <td colspan="7" class="muted" style="text-align:center;padding:24px">
+                {{ loading ? '加载中…' : '没有符合条件的文档' }}
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <UploadDialog v-if="showUpload" @close="showUpload = false" @uploaded="loadDocs" />
   </section>
 </template>
 
@@ -54,18 +61,31 @@
 /**
  * 知识库管理（管理员）。
  *
- * offlineIds 是页面级演示状态：真实下线由服务端修改文档状态并从索引移除，
- * 之后检索层不再返回该文档；恢复需要重新上传为新版本。
+ * 文档列表优先走后端；没有 Token 或后端不可用时回退 mock。
+ * offlineIds 是页面级演示状态：真实下线接口属于后续阶段，目前只影响本地展示。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
-import { fetchDocs, offlineDocument, reindexDocument, uploadDocument } from '../api'
+import { fetchDocs, listDocuments, offlineDocument, reindexDocument } from '../api'
+import UploadDialog from '../components/UploadDialog.vue'
 import { openModal, toast } from '../stores/ui'
-import type { Doc } from '../types'
 import { LEVEL, LEVEL_CLS } from '../utils/labels'
 
-const docs = ref<Doc[]>([])
+interface KbRow {
+  id: string
+  title: string
+  dept: string
+  deptName: string
+  level: number
+  version: number
+  updated: string
+  status: string
+}
+
+const docs = ref<KbRow[]>([])
 const keyword = ref('')
 const status = ref('')
+const loading = ref(false)
+const showUpload = ref(false)
 const offlineIds = reactive(new Set<string>())
 
 const filteredDocs = computed(() => {
@@ -81,7 +101,54 @@ function isOffline(id: string) {
   return offlineIds.has(id)
 }
 
-function offline(doc: Doc) {
+function statusText(value: string): string {
+  if (value === 'indexed') return '已索引'
+  if (value === 'indexing') return '索引中'
+  if (value === 'failed') return '失败'
+  if (value === 'offline') return '已下线'
+  return value
+}
+
+function statusClass(value: string): string {
+  if (value === 'indexed') return 'st-ok'
+  if (value === 'failed') return 'st-err'
+  if (value === 'offline') return 'st-idle'
+  return 'st-run'
+}
+
+async function loadDocs() {
+  loading.value = true
+  try {
+    const page = await listDocuments({ size: 100 })
+    docs.value = page.items.map((item) => ({
+      id: item.docId,
+      title: item.title,
+      dept: item.deptId,
+      deptName: item.deptName,
+      level: item.level,
+      version: item.version,
+      updated: item.createdAt,
+      status: item.indexStatus,
+    }))
+  } catch {
+    // 无 Token / 后端不可用：回退 mock
+    const list = await fetchDocs()
+    docs.value = list.map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      dept: doc.dept,
+      deptName: doc.deptName,
+      level: doc.level,
+      version: doc.version,
+      updated: doc.updated,
+      status: doc.status,
+    }))
+  } finally {
+    loading.value = false
+  }
+}
+
+function offline(doc: KbRow) {
   openModal({
     title: '确认下线？',
     body: `下线「${doc.title}」后将不再被检索到，操作会记录审计。`,
@@ -95,27 +162,10 @@ function offline(doc: Doc) {
   })
 }
 
-async function reindex(doc: Doc) {
+async function reindex(doc: KbRow) {
   await reindexDocument(doc.id)
   toast('已投递重建索引任务，处理中…')
 }
 
-function upload() {
-  openModal({
-    title: '上传文档',
-    body:
-      '选择文件后异步解析入库，不阻塞当前操作。<div class="tag" style="margin-top:10px">支持 docx / pdf / xlsx，扫描件自动 OCR</div>',
-    ok: '开始上传',
-    cancel: '关闭',
-    onOk: async () => {
-      toast('上传中，已进入解析队列…')
-      const { taskId } = await uploadDocument('新文档', 0)
-      setTimeout(() => toast(`上传完成，任务 ${taskId} 已创建`, 'ok'), 800)
-    },
-  })
-}
-
-onMounted(async () => {
-  docs.value = await fetchDocs()
-})
+onMounted(loadDocs)
 </script>
