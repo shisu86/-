@@ -25,6 +25,7 @@ from ..schemas.kb import (
     ChunkPage,
     DocumentDetail,
     DocumentListPage,
+    KbStats,
     SearchHit,
     SearchRequest,
     SearchResponse,
@@ -67,6 +68,30 @@ def _ensure_level(user: UserCtx, level: int) -> None:
 
 def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
+
+
+def _task_visibility(
+    user: UserCtx, params: list[object], prefix: str = ""
+) -> list[str]:
+    """任务可见性条件：普通用户本人、负责人本部门、管理员全局。
+
+    参数按当前 params 的长度续接 $n 占位符，调用方负责其余参数顺序。
+    任务列表与工作台统计共用，避免两处口径漂移。
+    """
+    role = user.role.lower()
+    conditions: list[str] = []
+
+    if role == "admin":
+        return conditions
+    if role == "manager":
+        if "*" not in user.dept_scope:
+            params.append(list(user.dept_scope))
+            conditions.append(f"{prefix}dept_id = ANY(${len(params)}::text[])")
+        return conditions
+
+    params.append(user.user_id)
+    conditions.append(f"{prefix}uploader_id = ${len(params)}")
+    return conditions
 
 
 async def _write_audit(
@@ -294,18 +319,7 @@ async def list_tasks(
         raise AppError(400, "ERR_INVALID_ARGUMENT", "size 必须在 1-100 之间")
 
     params: list[object] = []
-    conditions: list[str] = []
-    role = user.role.lower()
-
-    if role == "admin":
-        pass
-    elif role == "manager":
-        if "*" not in user.dept_scope:
-            params.append(list(user.dept_scope))
-            conditions.append(f"t.dept_id = ANY(${len(params)}::text[])")
-    else:
-        params.append(user.user_id)
-        conditions.append(f"t.uploader_id = ${len(params)}")
+    conditions: list[str] = _task_visibility(user, params, prefix="t.")
 
     if status:
         params.append(status)
@@ -427,6 +441,87 @@ async def search_documents(
         degraded=degraded,
         total=total,
         hits=[SearchHit(**hit) for hit in hits],
+    )
+
+
+# ---------------------------------------------------------------- 工作台统计
+
+@router.get("/stats", response_model=KbStats)
+async def get_stats(
+    user: UserCtx = Depends(get_current_user),
+) -> KbStats:
+    """工作台统计：文档、切片、任务、草稿与本周使用量。
+
+    全部按调用者可见范围计算：文档受部门范围 + 密级上限约束，
+    任务按角色收窄（本人 / 本部门 / 全局），草稿只统计本人。
+    """
+    pool = _get_pool()
+
+    # 文档与切片：与列表、检索保持同一套权限口径
+    params: list[object] = []
+    conditions: list[str] = []
+    if "*" not in user.dept_scope:
+        params.append(list(user.dept_scope))
+        conditions.append(f"dept_id = ANY(${len(params)}::text[])")
+    params.append(user.max_level)
+    conditions.append(f"security_level <= ${len(params)}")
+
+    doc_row = await pool.fetchrow(
+        f"""SELECT count(*) AS total,
+                   count(*) FILTER (WHERE index_status = 'indexed') AS indexed,
+                   count(*) FILTER (WHERE index_status = 'failed') AS failed,
+                   coalesce(sum(chunk_count), 0) AS chunks
+              FROM document
+             WHERE {' AND '.join(conditions)}""",
+        *params,
+    )
+
+    # 任务可见性与任务列表共用同一套规则
+    task_params: list[object] = []
+    task_conditions = _task_visibility(user, task_params)
+
+    task_row = await pool.fetchrow(
+        f"""SELECT
+                   count(*) FILTER (
+                       WHERE status IN ('pending','parsing','embedding','indexing')
+                   ) AS active,
+                   count(*) FILTER (WHERE status = 'failed') AS failed,
+                   count(*) FILTER (WHERE status = 'dead') AS dead
+              FROM ingest_task
+             WHERE {' AND '.join(task_conditions) if task_conditions else 'TRUE'}""",
+        *task_params,
+    )
+
+    # 草稿挂在 conversation 下，本人维度取 conversation.user_id
+    draft_row = await pool.fetchrow(
+        """SELECT count(*) AS total,
+                  count(*) FILTER (WHERE d.status = 'awaiting_confirm') AS awaiting
+             FROM draft d
+             JOIN conversation c ON c.id = d.conversation_id
+            WHERE c.user_id = $1""",
+        user.user_id,
+    )
+
+    # 本周使用量：问答与检索共用 search 审计，起草与确认各记一条
+    week_usage = await pool.fetchval(
+        """SELECT count(*) FROM audit_log
+            WHERE user_id = $1
+              AND action IN ('search', 'draft', 'confirm')
+              AND created_at >= date_trunc('week', now())""",
+        user.user_id,
+    )
+
+    return KbStats(
+        documents_total=int(doc_row["total"]),
+        documents_indexed=int(doc_row["indexed"]),
+        documents_failed=int(doc_row["failed"]),
+        chunks_total=int(doc_row["chunks"]),
+        tasks_active=int(task_row["active"]),
+        tasks_failed=int(task_row["failed"]),
+        tasks_dead=int(task_row["dead"]),
+        drafts_total=int(draft_row["total"]),
+        drafts_awaiting_confirm=int(draft_row["awaiting"]),
+        week_usage=int(week_usage or 0),
     )
 
 

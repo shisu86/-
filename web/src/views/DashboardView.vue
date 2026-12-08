@@ -68,25 +68,24 @@
 
 <script setup lang="ts">
 /**
- * 工作台：当前身份可读的文档数、我的草稿、待确认数量和系统状态。
- * 统计前先走 visibleDocs，按密级上限和科室范围收窄，避免展示越权数字。
+ * 工作台：可读范围内的文档数、我的草稿、待确认数量和系统状态。
+ * 统计数字由服务端按权限范围算好，前端不再拿全量数据自行过滤。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { fetchDocs, fetchDrafts } from '../api'
+import { fetchKbStats, fetchMyDrafts } from '../api'
+import type { KbStats } from '../api'
 import { auth } from '../stores/auth'
 import { ui } from '../stores/ui'
-import type { Doc, Draft } from '../types'
-import { visibleDocs } from '../utils/access'
+import type { Draft } from '../types'
 import { DEPT_NAME, LEVEL, draftBadge } from '../utils/labels'
 
 const router = useRouter()
-const docs = ref<Doc[]>([])
 const drafts = ref<Draft[]>([])
+const statsData = ref<KbStats | null>(null)
 
 const user = computed(() => auth.user!)
-const myDocs = computed(() => visibleDocs(user.value, docs.value))
-const myDrafts = computed(() => drafts.value.filter((d) => d.owner === user.value.name))
+const myDrafts = computed(() => drafts.value)
 const pending = computed(() => myDrafts.value.filter((d) => d.status === 'awaiting_confirm').length)
 
 const scopeText = computed(() => {
@@ -95,10 +94,11 @@ const scopeText = computed(() => {
 })
 
 const stats = computed(() => [
-  { value: myDocs.value.length, label: '可检索文档', accent: true },
+  // 文档数只算已建好索引的，统计口径与「可检索」一致
+  { value: statsData.value?.documentsIndexed ?? 0, label: '可检索文档', accent: true },
   { value: myDrafts.value.length, label: '我的草稿', accent: false },
   { value: pending.value, label: '待确认', accent: true },
-  { value: 18, label: '本周问答', accent: false },
+  { value: statsData.value?.weekUsage ?? 0, label: '本周使用', accent: false },
 ])
 
 const quicks = computed(() => {
@@ -125,6 +125,12 @@ const systemStatus = computed(() => [
 ])
 
 onMounted(async () => {
-  ;[docs.value, drafts.value] = await Promise.all([fetchDocs(), fetchDrafts()])
+  // 两个请求互不依赖；统计接口失败时页面显示 0，不阻塞草稿列表
+  const [draftList, statsResult] = await Promise.all([
+    fetchMyDrafts(),
+    fetchKbStats().catch(() => null),
+  ])
+  drafts.value = draftList
+  statsData.value = statsResult
 })
 </script>

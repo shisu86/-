@@ -100,3 +100,24 @@ class DocumentListPage(BaseModel):
     page: int
     size: int
     items: list[DocumentDetail]
+
+
+class KbStats(BaseModel):
+    """工作台统计。
+
+    所有数字都按调用者的可读范围计算（部门范围 + 密级上限），
+    不返回「全局有多少文档」这类越权信息。
+    """
+
+    documents_total: int
+    documents_indexed: int
+    documents_failed: int
+    chunks_total: int
+    # 入库任务：active=排队或处理中，failed/dead 分开统计便于发现问题
+    tasks_active: int
+    tasks_failed: int
+    tasks_dead: int
+    drafts_total: int
+    drafts_awaiting_confirm: int
+    # 本周使用次数：检索、问答、起草、确认的审计条数
+    week_usage: int

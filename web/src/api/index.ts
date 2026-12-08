@@ -79,6 +79,52 @@ export async function searchDocs(params: SearchParams): Promise<Doc[]> {
   return list.map((d) => ({ ...d }))
 }
 
+interface BackendKbStats {
+  documents_total: number
+  documents_indexed: number
+  documents_failed: number
+  chunks_total: number
+  tasks_active: number
+  tasks_failed: number
+  tasks_dead: number
+  drafts_total: number
+  drafts_awaiting_confirm: number
+  week_usage: number
+}
+
+export interface KbStats {
+  documentsTotal: number
+  documentsIndexed: number
+  documentsFailed: number
+  chunksTotal: number
+  tasksActive: number
+  tasksFailed: number
+  tasksDead: number
+  draftsTotal: number
+  draftsAwaitingConfirm: number
+  weekUsage: number
+}
+
+/**
+ * 工作台统计：服务端按调用者可见范围计算，前端不再自行过滤。
+ * 失败直接抛出，由页面决定回退到占位数字。
+ */
+export async function fetchKbStats(): Promise<KbStats> {
+  const body = await request<BackendKbStats>('/v1/kb/stats')
+  return {
+    documentsTotal: body.documents_total,
+    documentsIndexed: body.documents_indexed,
+    documentsFailed: body.documents_failed,
+    chunksTotal: body.chunks_total,
+    tasksActive: body.tasks_active,
+    tasksFailed: body.tasks_failed,
+    tasksDead: body.tasks_dead,
+    draftsTotal: body.drafts_total,
+    draftsAwaitingConfirm: body.drafts_awaiting_confirm,
+    weekUsage: body.week_usage,
+  }
+}
+
 /** 我的草稿列表：真实接口优先，失败回退 mock。 */
 export async function fetchMyDrafts(): Promise<Draft[]> {
   try {
