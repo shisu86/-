@@ -12,7 +12,12 @@ ARG EXTRAS=""
 
 COPY pyproject.toml README.md ./
 COPY app ./app
-RUN pip install ".[${EXTRAS}]"
+# EXTRAS 为空时不能拼成 ".[]"，pip 会当成非法依赖；空值与有值分开处理
+RUN if [ -n "${EXTRAS}" ]; then \
+        pip install ".[${EXTRAS}]"; \
+    else \
+        pip install .; \
+    fi
 
 # 非 root 运行，降低容器逃逸风险
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
