@@ -16,12 +16,20 @@ dependencies = [
     "httpx>=0.27",
     "python-docx>=1.1",
     "celery>=5.3",
+    # 文档解析：pdf 抽取与页面渲染、xlsx 读取
+    "pymupdf>=1.24",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
+]
+# 扫描件 OCR：体积大（含 paddlepaddle），内网需另备离线模型
+ocr = [
+    "paddleocr>=2.7",
+    "paddlepaddle>=2.6",
 ]
 
 [build-system]

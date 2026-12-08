@@ -4,8 +4,8 @@
       <div class="modal-h">上传文档</div>
       <div class="modal-b">
         <label class="fld">选择文件</label>
-        <input ref="fileInput" type="file" accept=".docx" class="input" @change="onFile" />
-        <div class="tag" style="margin-top:8px">当前仅支持 docx，单文件不超过 200MB，上传后由后台异步解析入库</div>
+        <input ref="fileInput" type="file" accept=".docx,.pdf,.xlsx" class="input" @change="onFile" />
+        <div class="tag" style="margin-top:8px">当前支持 docx / pdf / xlsx，单文件不超过 200MB，上传后由后台异步解析入库</div>
 
         <div class="row" style="gap:14px;margin-top:16px;flex-wrap:nowrap">
           <div style="flex:1">

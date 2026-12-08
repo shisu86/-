@@ -1,8 +1,8 @@
 """知识库接口：上传入库、任务状态、权限感知检索、切片分页。
 
-当前（B2）的边界：
+当前（B3）的边界：
 - 上传只落盘并建任务，解析由 Celery Worker 异步完成；
-- 只支持 docx（B3 扩 pdf/xlsx/OCR）；
+- 支持 docx / pdf / xlsx，扫描页 OCR 在解析层处理（PaddleOCR 为可选依赖）；
 - Worker 写库后即标记 document.index_status='indexed'，
   这是过渡约定；B6 接入 Milvus/ES 后，只有双索引就绪才置 indexed；
 - 检索只走 PG 关键词一路，degraded 恒为 false，C 阶段接入双路后才有真实降级。
@@ -102,7 +102,7 @@ async def _save_upload(file: UploadFile) -> tuple[Path, str, int]:
     """流式落盘并计算 MD5，不把整个文件读进内存。返回 (路径, md5, 字节数)。"""
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in parse.SUPPORTED_SUFFIXES:
-        raise AppError(400, "ERR_UNSUPPORTED_TYPE", "当前仅支持 docx 文件")
+        raise AppError(400, "ERR_UNSUPPORTED_TYPE", "仅支持 docx / pdf / xlsx 文件")
 
     upload_dir = Path(settings.upload_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -143,10 +143,10 @@ async def upload_document(
     request_id: str = Form(...),
     user: UserCtx = Depends(get_current_user),
 ) -> UploadResponse:
-    """上传并同步解析入库。
+    """上传文件并建解析任务。
 
-    B1 阶段同步执行解析与切片，响应返回时数据已可检索；
-    B2 改为建任务后立即返回，由 Celery 在后台处理。
+    接口只落盘与建任务，解析、OCR、切片由 Celery 在后台完成；
+    前端用返回的 task_id 轮询任务状态。
     """
     started = time.perf_counter()
 

@@ -1,9 +1,10 @@
 """入库异步任务：解析、切片、写 PostgreSQL。
 
-B2 边界：
-- 只处理 docx，状态流为 pending → parsing → success/failed/dead；
+B3 边界：
+- 支持 docx / pdf / xlsx；扫描页在解析层走 OCR（未安装时降级或明确失败）；
+- 写入切片起始页码、文档页数与实际解析方式；
 - embedding / indexing 两个状态在 B4（向量化）、B6（双索引）接入时插入；
-- document.index_status 暂置 indexed 是 B1 沿用下来的过渡约定，B6 改为
+- document.index_status 暂置 indexed 仍是过渡约定，B6 改为
   「Milvus/ES 双索引就绪」后才置 indexed。
 
 状态迁移一律条件更新（带旧状态校验），重复消息直接跳过，保证幂等。
@@ -36,30 +37,43 @@ def _claim(task_id: str) -> dict | None:
         ).fetchone()
 
 
-def _save_result(task_id: str, row: dict, chunks: list[str], title: str) -> str:
+def _save_result(
+    task_id: str,
+    row: dict,
+    chunks: list[chunking.Chunk],
+    title: str,
+    engine: str,
+    page_count: int | None,
+) -> str:
     """在同一个事务里写 document 与切片，并置任务成功。返回 doc_id。"""
     with get_sync_conn(dict_row) as conn:
         with conn.transaction():
             doc_id = conn.execute(
                 """INSERT INTO document
                        (task_id, md5, title, dept_id, security_level, doc_type,
-                        source_path, chunk_count, index_status, created_by)
+                        source_path, page_count, chunk_count, index_status, created_by)
                    SELECT id, file_md5, %s, dept_id, security_level,
-                          lower(split_part(file_path, '.', -1)), file_path, %s,
+                          lower(split_part(file_path, '.', -1)), file_path, %s, %s,
                           'indexed', uploader_id
                      FROM ingest_task
                     WHERE id = %s
                 RETURNING id""",
-                (title, len(chunks), task_id),
+                (title, page_count, len(chunks), task_id),
             ).fetchone()["id"]
 
             with conn.cursor() as cur:
                 cur.executemany(
-                    """INSERT INTO doc_chunk (document_id, seq, content, token_count)
-                       VALUES (%s, %s, %s, %s)""",
+                    """INSERT INTO doc_chunk (document_id, seq, content, token_count, page_no)
+                       VALUES (%s, %s, %s, %s, %s)""",
                     [
-                        (doc_id, index, text, chunking.estimate_tokens(text))
-                        for index, text in enumerate(chunks, start=1)
+                        (
+                            doc_id,
+                            index,
+                            chunk.text,
+                            chunking.estimate_tokens(chunk.text),
+                            chunk.page_no,
+                        )
+                        for index, chunk in enumerate(chunks, start=1)
                     ],
                 )
 
@@ -68,7 +82,7 @@ def _save_result(task_id: str, row: dict, chunks: list[str], title: str) -> str:
                       SET status = 'success', parser_engine = %s,
                           error_msg = NULL, finished_at = now()
                     WHERE id = %s""",
-                ("python-docx", task_id),
+                (engine, task_id),
             )
     return str(doc_id)
 
@@ -118,7 +132,7 @@ def _mark_failure(task_id: str, error: str) -> int | None:
 
 @celery_app.task(bind=True, name="app.tasks.ingest.parse_document")
 def parse_document_task(self, task_id: str) -> None:
-    """解析 docx 并入库。消息体只有 task_id。"""
+    """解析文档并入库。消息体只有 task_id。"""
     token = trace_id_ctx.set(
         (self.request.headers or {}).get("trace_id") or uuid.uuid4().hex
     )
@@ -130,12 +144,20 @@ def parse_document_task(self, task_id: str) -> None:
 
         path = Path(row["file_path"])
         try:
-            paragraphs = parse.parse_document(path)
-            chunks = chunking.chunk_paragraphs(paragraphs)
+            parsed = parse.parse_document(path)
+            chunks = chunking.chunk_segments(parsed.segments)
             if not chunks:
                 raise parse.ParseError("切片结果为空")
-            title = parse.guess_title(paragraphs, Path(row["original_name"]).stem)
-            doc_id = _save_result(task_id, row, chunks, title)
+            # 表格类文档用原始文件名作标题，其余取首段（公文标题通常在第一段）
+            file_title = Path(row["original_name"]).stem
+            title = (
+                file_title
+                if parsed.title_from_filename
+                else parse.guess_title(parsed.segments, file_title)
+            )
+            doc_id = _save_result(
+                task_id, row, chunks, title, parsed.engine, parsed.page_count
+            )
         except parse.ParseError as exc:
             # 格式不支持 / 内容为空属于不可恢复错误，重试没有意义
             logger.warning("解析失败，置为 dead: %s (%s)", task_id, exc)

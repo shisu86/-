@@ -1,4 +1,10 @@
-from app.services.chunking import MAX_CHARS, chunk_paragraphs, estimate_tokens
+from app.services.chunking import (
+    MAX_CHARS,
+    chunk_paragraphs,
+    chunk_segments,
+    estimate_tokens,
+)
+from app.services.parse import Segment
 
 
 def test_short_text_single_chunk():
@@ -36,3 +42,30 @@ def test_tail_chunk_merged_into_previous():
 
 def test_estimate_tokens_positive():
     assert estimate_tokens("专项资金") > 0
+
+
+# ---------------------------------------------------------------- 页码保留
+
+def test_merged_chunk_keeps_start_page():
+    segments = [Segment("第一页内容", 1), Segment("第二页内容", 2)]
+    chunks = chunk_segments(segments)
+
+    assert len(chunks) == 1
+    assert chunks[0].page_no == 1
+    assert "第二页内容" in chunks[0].text
+
+
+def test_chunks_split_across_pages_keep_their_page():
+    segments = [Segment("甲" * 500, 1), Segment("乙" * 500, 2)]
+
+    chunks = chunk_segments(segments)
+
+    assert [chunk.page_no for chunk in chunks] == [1, 2]
+
+
+def test_long_segment_split_keeps_page_no():
+    text = "这是第一句话。" * 300
+    chunks = chunk_segments([Segment(text, 3)])
+
+    assert len(chunks) >= 2
+    assert all(chunk.page_no == 3 for chunk in chunks)

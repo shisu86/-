@@ -3,12 +3,16 @@
 规则（docs/13）：
 - 以段落为最小单位，不把一句话从中间截断；
 - 单块上限约 800 字，段落超长时按句号/分号再切；
-- 只有尾块过短时并入上一块，避免产生零碎切片。
+- 只有尾块过短时并入上一块，避免产生零碎切片；
+- 保留切片起始页码，供检索结果展示与人工定位。
 
 token_count 用字符数近似：中文约 1 字 1 token，属于上界估算，
 后续接入 BGE-M3 tokenizer 后再替换为精确值。
 """
 import re
+from dataclasses import dataclass
+
+from .parse import Segment
 
 MAX_CHARS = 800
 MIN_TAIL_CHARS = 120
@@ -17,36 +21,48 @@ MIN_TAIL_CHARS = 120
 _SENTENCE_END = re.compile(r"(?<=[。！？；!?;])")
 
 
-def chunk_paragraphs(paragraphs: list[str]) -> list[str]:
-    """把段落列表聚合成切片列表。"""
-    pieces: list[str] = []
-    for paragraph in paragraphs:
-        text = paragraph.strip()
-        if not text:
-            continue
-        pieces.extend(_split_long(text))
+@dataclass(frozen=True)
+class Chunk:
+    """一个切片；page_no 取切片起始段落所在页，跨页时记起始页。"""
 
-    chunks: list[str] = []
+    text: str
+    page_no: int | None = None
+
+
+def chunk_segments(segments: list[Segment]) -> list[Chunk]:
+    """把带页码的段落聚合成切片。"""
+    chunks: list[Chunk] = []
     buffer = ""
-    for piece in pieces:
-        if not buffer:
-            buffer = piece
-            continue
-        # 加换行后仍在上限内就合并，否则先落一块
-        if len(buffer) + len(piece) + 1 <= MAX_CHARS:
-            buffer = f"{buffer}\n{piece}"
-        else:
-            chunks.append(buffer)
-            buffer = piece
+    buffer_page: int | None = None
+
+    for segment in segments:
+        for piece in _split_long(segment.text.strip()):
+            if not piece:
+                continue
+            if not buffer:
+                buffer, buffer_page = piece, segment.page_no
+                continue
+            # 加换行后仍在上限内就合并，否则先落一块
+            if len(buffer) + len(piece) + 1 <= MAX_CHARS:
+                buffer = f"{buffer}\n{piece}"
+            else:
+                chunks.append(Chunk(buffer, buffer_page))
+                buffer, buffer_page = piece, segment.page_no
     if buffer:
-        chunks.append(buffer)
+        chunks.append(Chunk(buffer, buffer_page))
 
     # 尾块太短：并入上一块，避免检索命中一个只有几个字的片段
-    if len(chunks) >= 2 and len(chunks[-1]) < MIN_TAIL_CHARS:
-        chunks[-2] = f"{chunks[-2]}\n{chunks[-1]}"
-        chunks.pop()
+    if len(chunks) >= 2 and len(chunks[-1].text) < MIN_TAIL_CHARS:
+        tail = chunks.pop()
+        last = chunks[-1]
+        chunks[-1] = Chunk(f"{last.text}\n{tail.text}", last.page_no)
 
     return chunks
+
+
+def chunk_paragraphs(paragraphs: list[str]) -> list[str]:
+    """无页码场景的兼容接口，返回纯文本切片。"""
+    return [chunk.text for chunk in chunk_segments([Segment(text) for text in paragraphs])]
 
 
 def _split_long(text: str) -> list[str]:

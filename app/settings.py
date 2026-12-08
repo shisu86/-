@@ -45,6 +45,16 @@ class Settings(BaseSettings):
     upload_dir: str = "./data/uploads"
     max_upload_size: int = 200 * 1024 * 1024
 
+    # 文档解析
+    # PDF 单页有效字符少于此值时视为扫描页，渲染后走 OCR
+    pdf_min_text_chars_per_page: int = 30
+    # OCR 未安装时关闭该开关也不会改变结果，这里用于临时停用 OCR 排查问题
+    ocr_enabled: bool = True
+    ocr_lang: str = "ch"
+    # 内网离线模型目录；留空则使用 PaddleOCR 默认缓存位置
+    ocr_model_dir: str = ""
+    ocr_render_dpi: int = 200
+
     # 开发期前端跨域直连；生产由 Nginx 同源托管时置空
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 

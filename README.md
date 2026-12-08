@@ -10,8 +10,9 @@
 - M3 阶段 A：基础设施已完成（脚手架、配置、DB、JWT 验签、审计、健康检查、DDL）
 - M3 阶段 B1：上传入库（docx 解析、切片、写库）、PG 关键词检索、文档详情与切片接口
 - M3 阶段 B2：Celery 队列划分、上传改异步建任务、Worker 解析入库、任务状态查询与重试/死信
+- M3 阶段 B3：解析支持 docx / pdf / xlsx，扫描页 OCR（PaddleOCR 可选依赖），切片保留页码
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：B3 解析扩容（pdf/xlsx + PaddleOCR），随后 B4 向量化、B6 Milvus/ES 双索引
+- 下一阶段：B4 向量化、B6 Milvus/ES 双索引
 
 ## 开发环境
 
@@ -24,7 +25,7 @@
 # 1. 依赖组件（不占用现有容器的端口）
 docker compose -f deploy/docker-compose.dev.yml up -d
 
-# 2. 虚拟环境
+# 2. 虚拟环境（需要扫描件 OCR 时追加 ocr：.[dev,ocr]）
 py -3.12 -m venv .venv
 .venv/Scripts/pip install -e ".[dev]"
 
@@ -40,6 +41,11 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 
 > 上传接口只建任务并立即返回，解析由 Worker 异步完成；进度用
 > `GET /v1/kb/tasks/{task_id}` 查询。未启动 Worker 时任务会停在 `pending`。
+>
+> 解析支持 docx / pdf / xlsx。文字版 PDF 直接抽取文字层；扫描页会渲染后
+> 走 OCR。OCR 是可选能力，需要 `pip install -e ".[ocr]"`，内网无外网时
+> 通过 `OCR_MODEL_DIR` 指向离线模型目录。未安装 OCR 时文字版文件不受影响，
+> 整份扫描件会在任务里明确失败（转 `dead`），不会无限重试。
 
 ### 开发用 JWT
 
