@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     # 是否启用双索引：关闭后向量化完成即置 success，不写 Milvus/ES
     index_enabled: bool = True
 
+    # 对账任务执行间隔（秒）
+    reconcile_interval_seconds: int = 600
+
     # 检索：两路各召回多少候选、RRF 的 k 值、降级冷却时间（秒）
     retrieval_top_k_vec: int = 40
     retrieval_top_k_kw: int = 40

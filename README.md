@@ -16,6 +16,7 @@
 - M3 阶段 C：权限感知检索（向量 + BM25 + RRF 融合，权限过滤下推，PG 降级与冷却）
 - M3 阶段 D：知识问答 SSE 流式接口，引用编号、心跳保活、断线取消、审计留痕
 - M3 阶段 F/G/H：格式校验、PDF 导出（水印 + 审计）、文档下线/恢复/重建、任务重试、配置管理、审计查询
+- M3 阶段 B7：定时对账（索引缺失自动重建、到期 outbox 重投、死信告警）
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
 - 下一阶段：E 公文起草（LangGraph，需要 LLM）
 
@@ -50,7 +51,14 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 .venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.parse -c 1 -l info --pool=solo
 .venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.embed -c 1 -l info --pool=solo
 .venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.index -c 1 -l info --pool=solo
+
+# 6. 定时对账（可选）：单独启动 beat 与 maintenance Worker
+.venv/Scripts/python -m celery -A app.celery_app beat -l info
+.venv/Scripts/python -m celery -A app.celery_app worker -Q maintenance -c 1 -l info --pool=solo
 ```
+
+> 对账每 10 分钟执行一次：修复「已索引但缺索引 ID」的文档、重投到期的 outbox，
+> 并把死信数量写入告警日志。间隔由 `RECONCILE_INTERVAL_SECONDS` 配置。
 
 > 向量化默认用本地 BGE-M3（`EMBEDDING_PROVIDER=local`），模型目录由
 > `EMBEDDING_MODEL_PATH` 指定，例如 `D:/vibecoding/models/bge-m3`。

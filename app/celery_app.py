@@ -58,10 +58,19 @@ celery_app.conf.update(
         "app.tasks.ingest.*": {"queue": QUEUE_PARSE},
         "app.tasks.embed.*": {"queue": QUEUE_EMBED},
         "app.tasks.index.*": {"queue": QUEUE_INDEX},
+        "app.tasks.reconcile.*": {"queue": QUEUE_MAINTENANCE},
     },
     # 软超时：先抛异常，任务还有机会做清理；硬超时：直接杀进程
     task_soft_time_limit=settings.ingest_task_soft_time_limit,
     task_time_limit=settings.ingest_task_time_limit,
     broker_connection_retry_on_startup=True,
-    include=["app.tasks.ingest", "app.tasks.embed", "app.tasks.index"],
+    include=["app.tasks.ingest", "app.tasks.embed", "app.tasks.index", "app.tasks.reconcile"],
+    # 定时对账：修复索引不一致、重投到期任务；需单独启动 beat 进程
+    beat_schedule={
+        "reconcile-index": {
+            "task": "app.tasks.reconcile.reconcile_index",
+            "schedule": settings.reconcile_interval_seconds,
+            "options": {"queue": QUEUE_MAINTENANCE},
+        }
+    },
 )
