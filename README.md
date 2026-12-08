@@ -17,8 +17,9 @@
 - M3 阶段 D：知识问答 SSE 流式接口，引用编号、心跳保活、断线取消、审计留痕
 - M3 阶段 F/G/H：格式校验、PDF 导出（水印 + 审计）、文档下线/恢复/重建、任务重试、配置管理、审计查询
 - M3 阶段 B7：定时对账（索引缺失自动重建、到期 outbox 重投、死信告警）
-- 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：E 公文起草（LangGraph，需要 LLM）
+- M3 阶段 E（骨架）：起草 SSE、人工确认、修改差异、request_id 幂等；LangGraph checkpoint 在兼容环境启用
+- 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情、问答、校验、管理类页面已接真实接口，起草页仍为 mock
+- 下一阶段：接入真实 LLM 后联调问答与起草，起草前端接 SSE
 
 ## 开发环境
 
@@ -140,6 +141,22 @@ curl -X POST http://127.0.0.1:8010/v1/review/check \
 
 管理与审计接口（`/v1/export`、`/v1/admin/config`、`/v1/audit`、文档下线/恢复/重建、任务重试）
 的权限与字段见 `docs/05-接口契约.md` 与 `docs/11-接口设计.md`。
+
+开发期没有内网 LLM 时，可用固定回复的假服务联调问答与起草：
+
+```bash
+.venv/Scripts/python -m uvicorn scripts.dev_llm:app --port 8001
+# .env 中设置 LLM_BASE_URL=http://127.0.0.1:8001/v1
+```
+
+起草接口（SSE：sources → token → interrupt，然后调用确认接口）：
+
+```bash
+curl -N -X POST http://127.0.0.1:8010/v1/draft/stream \
+  -H "Authorization: Bearer <clerk-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"request_id":"draft-1","points":"起草一份关于开展专项资金检查的通知"}'
+```
 
 任务状态查询：
 

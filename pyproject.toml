@@ -22,6 +22,9 @@ dependencies = [
     # 双索引：Milvus 向量库、Elasticsearch 关键词索引
     "pymilvus>=2.4,<3",
     "elasticsearch>=8.13,<9",
+    # 起草编排与中断恢复
+    "langgraph>=1.0",
+    "langgraph-checkpoint-postgres>=3.0",
 ]
 
 [project.optional-dependencies]
