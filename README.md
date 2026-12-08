@@ -148,6 +148,23 @@ curl http://127.0.0.1:8010/v1/kb/tasks/<task_id> \
   -H "Authorization: Bearer <clerk-token>"
 ```
 
+## 内网部署
+
+```bash
+# 1. 构建前端静态文件
+cd web && npm run build && cd ..
+
+# 2. 准备环境变量（JWT 公钥、LLM 地址、模型目录等）
+cp .env.example .env
+
+# 3. 构建并启动全部服务（API、三类 Worker、Beat、Nginx、依赖组件）
+docker compose -f deploy/docker-compose.prod.yml up -d --build
+```
+
+入口为 `http://<host>:8080`，前端静态资源由 Nginx 托管，接口统一走 `/ai/` 前缀；
+SSE 已在 `deploy/nginx.conf` 中关闭缓冲。生产环境请启用 HTTPS 并替换
+`EMBEDDING_PROVIDER=http` 指向内网 vLLM。
+
 ## 配置
 
 复制 `.env.example` 为 `.env` 按需修改。JWT 公钥由 Java 认证中心提供，放在 `keys/`，不入库、不入仓。

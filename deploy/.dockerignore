@@ -1,0 +1,11 @@
+.venv
+.git
+data
+keys
+web
+tests
+docs
+prototype
+*.pyc
+__pycache__
+.env
