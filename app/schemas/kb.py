@@ -56,6 +56,19 @@ class UploadResponse(BaseModel):
     dedup: bool = False
 
 
+class TaskStatus(BaseModel):
+    """入库任务状态，字段与 docs/05 接口契约 3.2 一致。"""
+
+    task_id: str
+    status: str
+    parser_engine: str | None = None
+    retry_count: int = 0
+    doc_id: str | None = None
+    error: str | None = None
+    created_at: str
+    finished_at: str | None = None
+
+
 class DocumentDetail(BaseModel):
     """文档元数据；切片正文通过 chunks 接口分页获取，不内嵌。"""
 

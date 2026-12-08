@@ -53,7 +53,7 @@
       </div>
     </div>
 
-    <UploadDialog v-if="showUpload" @close="showUpload = false" @uploaded="loadDocs" />
+    <UploadDialog v-if="showUpload" @close="showUpload = false" @uploaded="onUploaded" />
   </section>
 </template>
 
@@ -64,8 +64,8 @@
  * 文档列表优先走后端；没有 Token 或后端不可用时回退 mock。
  * offlineIds 是页面级演示状态：真实下线接口属于后续阶段，目前只影响本地展示。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
-import { fetchDocs, listDocuments, offlineDocument, reindexDocument } from '../api'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { fetchDocs, getTask, listDocuments, offlineDocument, reindexDocument } from '../api'
 import UploadDialog from '../components/UploadDialog.vue'
 import { openModal, toast } from '../stores/ui'
 import { LEVEL, LEVEL_CLS } from '../utils/labels'
@@ -167,5 +167,50 @@ async function reindex(doc: KbRow) {
   toast('已投递重建索引任务，处理中…')
 }
 
+// ---------------------------------------------------------------- 入库任务轮询
+
+const POLL_INTERVAL = 2000
+const POLL_MAX_ATTEMPTS = 150 // 约 5 分钟
+const timers = new Set<number>()
+
+/** 上传接口只返回 task_id，解析在 Worker 完成，这里轮询到终态再刷新列表。 */
+function onUploaded(taskId: string) {
+  if (!taskId) {
+    loadDocs()
+    return
+  }
+  pollTask(taskId, 0)
+}
+
+function pollTask(taskId: string, attempt: number) {
+  const timer = window.setTimeout(async () => {
+    timers.delete(timer)
+    try {
+      const task = await getTask(taskId)
+      if (task.status === 'success') {
+        toast('文档解析完成，已入库', 'ok')
+        await loadDocs()
+        return
+      }
+      if (task.status === 'failed' || task.status === 'dead') {
+        toast(`解析失败：${task.error ?? '未知错误'}`, 'err')
+        await loadDocs()
+        return
+      }
+      if (attempt >= POLL_MAX_ATTEMPTS) {
+        toast('解析耗时较长，请稍后在任务页查看', 'warn')
+        await loadDocs()
+        return
+      }
+      pollTask(taskId, attempt + 1)
+    } catch {
+      // 网络抖动或服务重启：继续轮询，直到上限
+      if (attempt < POLL_MAX_ATTEMPTS) pollTask(taskId, attempt + 1)
+    }
+  }, POLL_INTERVAL)
+  timers.add(timer)
+}
+
 onMounted(loadDocs)
+onUnmounted(() => timers.forEach((timer) => clearTimeout(timer)))
 </script>

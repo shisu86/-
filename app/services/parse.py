@@ -1,13 +1,13 @@
 """文档解析。
 
-第一阶段只支持 docx；pdf / xlsx / 扫描件 OCR 在阶段 B2 接入。
+当前只支持 docx；pdf / xlsx / 扫描件 OCR 在阶段 B3 接入。
 解析结果统一为「段落列表」，由切片模块决定如何分块。
 """
 from pathlib import Path
 
 from docx import Document
 
-# 当前支持的扩展名。B2 扩容时在这里加，并补对应解析函数。
+# 当前支持的扩展名。B3 扩容时在这里加，并补对应解析函数。
 SUPPORTED_SUFFIXES = {".docx"}
 
 

@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     # Redis：broker、幂等锁、降级标记
     redis_url: str = "redis://localhost:6380/0"
 
+    # Celery：留空则复用 redis_url；结果后端默认切到 db 1，与队列隔离
+    celery_broker_url: str = ""
+    celery_result_backend: str = ""
+
+    # 入库任务：重试上限、指数退避基数（秒）、软/硬超时（秒）
+    ingest_max_retries: int = 3
+    ingest_retry_backoff: int = 5
+    ingest_task_soft_time_limit: int = 300
+    ingest_task_time_limit: int = 360
+
     # JWT：只验签，不签发
     jwt_public_key_path: str = ""
     jwt_issuer: str = "gov-auth"

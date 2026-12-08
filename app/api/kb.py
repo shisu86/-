@@ -1,11 +1,13 @@
-"""知识库接口：上传入库、权限感知检索、切片分页。
+"""知识库接口：上传入库、任务状态、权限感知检索、切片分页。
 
-第一阶段（B1）的边界：
-- 只支持 docx，解析在请求内同步完成，暂不引入 Celery；
-- 切片写入 PG 后即标记 document.index_status='indexed'，
-  这是过渡约定；B2 接入 Milvus/ES 后，只有双索引就绪才置 indexed；
-- 检索只走 PG 关键词一路，degraded 恒为 false，B3 接入双路后才有真实降级。
+当前（B2）的边界：
+- 上传只落盘并建任务，解析由 Celery Worker 异步完成；
+- 只支持 docx（B3 扩 pdf/xlsx/OCR）；
+- Worker 写库后即标记 document.index_status='indexed'，
+  这是过渡约定；B6 接入 Milvus/ES 后，只有双索引就绪才置 indexed；
+- 检索只走 PG 关键词一路，degraded 恒为 false，C 阶段接入双路后才有真实降级。
 """
+import asyncio
 import hashlib
 import time
 import uuid
@@ -14,6 +16,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from .. import audit, db
+from ..celery_app import QUEUE_PARSE
 from ..errors import AppError
 from ..logging import trace_id_ctx
 from ..schemas.kb import (
@@ -24,11 +27,14 @@ from ..schemas.kb import (
     SearchHit,
     SearchRequest,
     SearchResponse,
+    TaskStatus,
     UploadResponse,
 )
 from ..security import UserCtx, get_current_user
-from ..services import chunking, parse, retrieval
+from ..services import parse, retrieval
+from ..services.task_access import can_view_task
 from ..settings import settings
+from ..tasks.ingest import parse_document_task
 
 router = APIRouter(prefix="/v1/kb", tags=["kb"])
 
@@ -180,11 +186,35 @@ async def upload_document(
             dedup=True,
         )
 
+    # 相同内容正在处理中：复用已有任务，避免同一文件被重复解析
+    inflight = await pool.fetchrow(
+        """SELECT id FROM ingest_task
+            WHERE file_md5 = $1 AND dept_id = $2
+              AND status IN ('pending', 'parsing')
+            ORDER BY created_at DESC
+            LIMIT 1""",
+        md5,
+        dept_id,
+    )
+    if inflight:
+        path.unlink(missing_ok=True)
+        await _write_audit(
+            request, user,
+            action="upload", started=started, request_id=request_id,
+            dept_id=dept_id,
+        )
+        return UploadResponse(
+            task_id=str(inflight["id"]),
+            request_id=request_id,
+            doc_id=None,
+            dedup=True,
+        )
+
     task_id = await pool.fetchval(
         """INSERT INTO ingest_task
                (request_id, file_md5, original_name, file_path, file_size, dept_id,
-                security_level, uploader_id, status, started_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'parsing', now())
+                security_level, uploader_id, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
            RETURNING id""",
         request_id,
         md5,
@@ -197,70 +227,78 @@ async def upload_document(
     )
 
     try:
-        paragraphs = parse.parse_document(path)
-        chunks = chunking.chunk_paragraphs(paragraphs)
-        if not chunks:
-            raise parse.ParseError("切片结果为空")
-        title = parse.guess_title(paragraphs, Path(file.filename or "未命名文档").stem)
-
-        # document 与切片在同一事务里写入，避免出现「有文档没切片」的中间态
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                doc_id = await conn.fetchval(
-                    """INSERT INTO document
-                           (task_id, md5, title, dept_id, security_level, doc_type,
-                            source_path, chunk_count, index_status, created_by)
-                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'indexed', $9)
-                       RETURNING id""",
-                    task_id,
-                    md5,
-                    title,
-                    dept_id,
-                    security_level,
-                    path.suffix.lstrip("."),
-                    str(path),
-                    len(chunks),
-                    user.user_id,
-                )
-                await conn.executemany(
-                    """INSERT INTO doc_chunk (document_id, seq, content, token_count)
-                       VALUES ($1, $2, $3, $4)""",
-                    [
-                        (doc_id, index, text, chunking.estimate_tokens(text))
-                        for index, text in enumerate(chunks, start=1)
-                    ],
-                )
-    except parse.ParseError as exc:
+        # Celery 的投递是同步阻塞调用，放到线程里避免卡住事件循环
+        await asyncio.to_thread(
+            parse_document_task.apply_async,
+            args=[str(task_id)],
+            queue=QUEUE_PARSE,
+            headers={"trace_id": trace_id_ctx.get() or ""},
+        )
+    except Exception as exc:
+        # 队列不可用时不假装成功：任务标失败，文件保留以便后续重投
         await pool.execute(
             """UPDATE ingest_task
-                  SET status = 'failed', error_msg = $2, finished_at = now()
+                  SET status = 'failed', error_msg = $2
                 WHERE id = $1""",
             task_id,
-            str(exc),
+            f"投递失败: {exc}",
         )
-        path.unlink(missing_ok=True)
         await _write_audit(
             request, user,
             action="upload", started=started, request_id=request_id,
             dept_id=dept_id, result_status="error",
         )
-        raise AppError(400, "ERR_PARSE_FAILED", str(exc)) from exc
+        raise AppError(503, "ERR_QUEUE_UNAVAILABLE", "任务队列不可用，请稍后重试") from exc
 
-    await pool.execute(
-        "UPDATE ingest_task SET status = 'success', finished_at = now() WHERE id = $1",
-        task_id,
-    )
     await _write_audit(
         request, user,
         action="upload", started=started, request_id=request_id,
-        dept_id=dept_id, resource_id=str(doc_id),
+        dept_id=dept_id,
     )
 
     return UploadResponse(
         task_id=str(task_id),
         request_id=request_id,
-        doc_id=str(doc_id),
+        doc_id=None,
         dedup=False,
+    )
+
+
+# ---------------------------------------------------------------- 任务状态
+
+@router.get("/tasks/{task_id}", response_model=TaskStatus)
+async def get_task_status(
+    task_id: str,
+    user: UserCtx = Depends(get_current_user),
+) -> TaskStatus:
+    """查询入库任务。非本人且非管理角色一律 404，不泄露任务是否存在。"""
+    try:
+        uid = uuid.UUID(task_id)
+    except ValueError as exc:
+        raise AppError(422, "ERR_INVALID_ARGUMENT", "task_id 格式不正确") from exc
+
+    row = await _get_pool().fetchrow(
+        """SELECT t.id, t.status, t.parser_engine, t.retry_count, t.uploader_id,
+                  t.dept_id, t.error_msg, t.created_at, t.finished_at,
+                  (SELECT d.id FROM document d WHERE d.task_id = t.id LIMIT 1) AS doc_id
+             FROM ingest_task t
+            WHERE t.id = $1""",
+        uid,
+    )
+    if row is None or not can_view_task(
+        user, uploader_id=row["uploader_id"], dept_id=row["dept_id"]
+    ):
+        raise AppError(404, "ERR_NOT_FOUND", "任务不存在")
+
+    return TaskStatus(
+        task_id=str(row["id"]),
+        status=row["status"],
+        parser_engine=row["parser_engine"],
+        retry_count=row["retry_count"],
+        doc_id=str(row["doc_id"]) if row["doc_id"] else None,
+        error=row["error_msg"],
+        created_at=row["created_at"].isoformat(),
+        finished_at=row["finished_at"].isoformat() if row["finished_at"] else None,
     )
 
 

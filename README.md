@@ -9,8 +9,9 @@
 - M1/M2：需求与设计文档定稿（docs/01–13）
 - M3 阶段 A：基础设施已完成（脚手架、配置、DB、JWT 验签、审计、健康检查、DDL）
 - M3 阶段 B1：上传入库（docx 解析、切片、写库）、PG 关键词检索、文档详情与切片接口
-- 前端：Vue 3 + Vite + TS（`web/`），检索与详情已接真实接口，其余页面仍为 mock
-- 下一阶段：B2 完整入库（Celery、pdf/xlsx、向量化、Milvus/ES 双索引）
+- M3 阶段 B2：Celery 队列划分、上传改异步建任务、Worker 解析入库、任务状态查询与重试/死信
+- 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
+- 下一阶段：B3 解析扩容（pdf/xlsx + PaddleOCR），随后 B4 向量化、B6 Milvus/ES 双索引
 
 ## 开发环境
 
@@ -32,7 +33,13 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 
 # 4. 启动服务（本机 8000 被占用，示例用 8010）
 .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+
+# 5. 另开终端启动入库 Worker（Windows 开发环境用 solo 池）
+.venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.parse -c 1 -l info --pool=solo
 ```
+
+> 上传接口只建任务并立即返回，解析由 Worker 异步完成；进度用
+> `GET /v1/kb/tasks/{task_id}` 查询。未启动 Worker 时任务会停在 `pending`。
 
 ### 开发用 JWT
 
@@ -55,7 +62,7 @@ npm run dev        # http://127.0.0.1:5173
 npm run build      # 产物在 web/dist，可由内网静态服务器托管
 ```
 
-前端当前全部使用 mock 数据，数据访问集中在 `web/src/api/index.ts`；后端业务接口就绪后只替换该文件实现。
+上传、文档列表、检索、详情已接真实接口，其余页面仍使用 mock 数据；数据访问集中在 `web/src/api/index.ts`。
 
 ## 验证
 
@@ -72,6 +79,13 @@ curl -X POST http://127.0.0.1:8010/v1/kb/search \
   -H "Authorization: Bearer <clerk-token>" \
   -H "Content-Type: application/json" \
   -d '{"query":"专项资金"}'
+```
+
+任务状态查询：
+
+```bash
+curl http://127.0.0.1:8010/v1/kb/tasks/<task_id> \
+  -H "Authorization: Bearer <clerk-token>"
 ```
 
 ## 配置

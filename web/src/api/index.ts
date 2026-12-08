@@ -146,7 +146,7 @@ export async function reindexDocument(id: string): Promise<void> {
   await delay(120)
 }
 
-/** 上传文档：multipart 直传，后端同步解析入库。 */
+/** 上传文档：multipart 直传，后端只建任务，解析由 Worker 异步完成。 */
 export async function uploadDocument(
   form: FormData,
 ): Promise<{ taskId: string; docId: string | null; dedup: boolean }> {
@@ -155,6 +155,43 @@ export async function uploadDocument(
     { method: 'POST', body: form },
   )
   return { taskId: body.task_id, docId: body.doc_id, dedup: body.dedup }
+}
+
+interface BackendTask {
+  task_id: string
+  status: string
+  parser_engine: string | null
+  retry_count: number
+  doc_id: string | null
+  error: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export interface TaskState {
+  taskId: string
+  status: string
+  parserEngine: string | null
+  retryCount: number
+  docId: string | null
+  error: string | null
+  createdAt: string
+  finishedAt: string | null
+}
+
+/** 查询入库任务；上传后轮询，终态为 success / failed / dead。 */
+export async function getTask(taskId: string): Promise<TaskState> {
+  const body = await request<BackendTask>(`/v1/kb/tasks/${taskId}`)
+  return {
+    taskId: body.task_id,
+    status: body.status,
+    parserEngine: body.parser_engine,
+    retryCount: body.retry_count,
+    docId: body.doc_id,
+    error: body.error,
+    createdAt: body.created_at,
+    finishedAt: body.finished_at,
+  }
 }
 
 /** 导出文档：水印与审计由服务端完成，这里只返回成功标记。 */

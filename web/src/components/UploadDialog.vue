@@ -5,7 +5,7 @@
       <div class="modal-b">
         <label class="fld">选择文件</label>
         <input ref="fileInput" type="file" accept=".docx" class="input" @change="onFile" />
-        <div class="tag" style="margin-top:8px">当前仅支持 docx，单文件不超过 200MB，上传后立即解析入库</div>
+        <div class="tag" style="margin-top:8px">当前仅支持 docx，单文件不超过 200MB，上传后由后台异步解析入库</div>
 
         <div class="row" style="gap:14px;margin-top:16px;flex-wrap:nowrap">
           <div style="flex:1">
@@ -53,7 +53,7 @@ import { auth } from '../stores/auth'
 import { toast } from '../stores/ui'
 import { DEPT_NAME, LEVEL } from '../utils/labels'
 
-const emit = defineEmits<{ close: []; uploaded: [] }>()
+const emit = defineEmits<{ close: []; uploaded: [taskId: string] }>()
 
 const file = ref<File | null>(null)
 const uploading = ref(false)
@@ -101,10 +101,10 @@ async function submit() {
   try {
     const result = await uploadDocument(form)
     toast(
-      result.dedup ? '已存在相同内容，直接复用已有文档' : '上传成功，文档已完成解析入库',
+      result.dedup ? '已存在相同内容或正在处理中，不重复入库' : '上传成功，正在后台解析入库…',
       'ok',
     )
-    emit('uploaded')
+    emit('uploaded', result.taskId)
     emit('close')
   } catch (err) {
     error.value = err instanceof Error ? err.message : '上传失败'
