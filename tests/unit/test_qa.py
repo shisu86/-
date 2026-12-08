@@ -84,7 +84,7 @@ async def test_stream_emits_meta_delta_done(monkeypatch):
     assert len(_events_of(events, "delta")) == 2
     assert events[-1].startswith("event: done")
     # 审计在结束后写入，且记录检索到的文档
-    assert fake_audit.called["action"] == "qa"
+    assert fake_audit.called["action"] == "search"
     assert fake_audit.called["retrieved_doc_ids"] == ["doc-1"]
 
 

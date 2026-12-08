@@ -148,7 +148,8 @@ async def stream_answer(
             await asyncio.shield(
                 audit.write_audit(
                     user_id=user.user_id,
-                    action="qa",
+                    # 数据字典里问答与检索统一记为 search
+                    action="search",
                     request_id=request_id,
                     trace_id=trace_id_ctx.get(),
                     role=user.role,

@@ -15,8 +15,9 @@
 - M3 阶段 B6：outbox 消费、Milvus/ES 双索引写入、回填索引 ID、全部就绪才置 indexed
 - M3 阶段 C：权限感知检索（向量 + BM25 + RRF 融合，权限过滤下推，PG 降级与冷却）
 - M3 阶段 D：知识问答 SSE 流式接口，引用编号、心跳保活、断线取消、审计留痕
+- M3 阶段 F/G/H：格式校验、PDF 导出（水印 + 审计）、文档下线/恢复/重建、任务重试、配置管理、审计查询
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：E 公文起草（LangGraph），或接入 LLM 后联调问答
+- 下一阶段：E 公文起草（LangGraph，需要 LLM）
 
 ## 开发环境
 
@@ -119,6 +120,18 @@ curl -N -X POST http://127.0.0.1:8010/v1/qa/stream \
   -H "Content-Type: application/json" \
   -d '{"query":"专项资金怎么使用"}'
 ```
+
+格式校验（所有角色）：
+
+```bash
+curl -X POST http://127.0.0.1:8010/v1/review/check \
+  -H "Authorization: Bearer <clerk-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"市财政局关于规范管理的通知\n……","doc_type":"通知"}'
+```
+
+管理与审计接口（`/v1/export`、`/v1/admin/config`、`/v1/audit`、文档下线/恢复/重建、任务重试）
+的权限与字段见 `docs/05-接口契约.md` 与 `docs/11-接口设计.md`。
 
 任务状态查询：
 

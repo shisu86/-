@@ -127,7 +127,10 @@ def search(query_vector: list[float], filter_expr: str, top_k: int) -> list[dict
 def delete_document(doc_id: str) -> None:
     """按文档删除全部向量，供下线、重建索引使用。"""
     try:
-        get_client().delete(
+        client = get_client()
+        if not client.has_collection(settings.milvus_collection):
+            return
+        client.delete(
             collection_name=settings.milvus_collection,
             filter=f'doc_id == "{doc_id}"',
         )

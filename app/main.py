@@ -7,9 +7,14 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import audit, db, redis_client
+from .api.admin import router as admin_router
+from .api.audit import router as audit_router
+from .api.export import router as export_router
 from .api.health import router as health_router
 from .api.kb import router as kb_router
+from .api.kb_admin import router as kb_admin_router
 from .api.qa import router as qa_router
+from .api.review import router as review_router
 from .errors import AppError, app_error_handler, unhandled_error_handler
 from .logging import setup_logging, trace_id_ctx
 from .settings import settings
@@ -67,4 +72,9 @@ async def trace_middleware(request: Request, call_next):
 
 app.include_router(health_router)
 app.include_router(kb_router)
+app.include_router(kb_admin_router)
+app.include_router(export_router)
 app.include_router(qa_router)
+app.include_router(review_router)
+app.include_router(admin_router)
+app.include_router(audit_router)

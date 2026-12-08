@@ -125,7 +125,10 @@ def search(query: str, filters: dict, top_k: int) -> list[dict]:
 def delete_document(doc_id: str) -> None:
     """按文档删除全部切片，供下线、重建索引使用。"""
     try:
-        get_client().delete_by_query(
+        client = get_client()
+        if not client.indices.exists(index=settings.es_index):
+            return
+        client.delete_by_query(
             index=settings.es_index,
             query={"term": {"doc_id": doc_id}},
             refresh=True,
