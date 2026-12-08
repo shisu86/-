@@ -75,7 +75,7 @@
  * 导出由服务端加水印（用户名 + 时间）并记录审计，前端只展示结果。
  */
 import { computed, onMounted, ref } from 'vue'
-import { exportDocument, fetchDocs } from '../api'
+import { exportDocument, fetchDocs, listDocuments } from '../api'
 import { auth } from '../stores/auth'
 import { openModal, toast } from '../stores/ui'
 import type { Doc } from '../types'
@@ -107,19 +107,48 @@ function exportDoc() {
     body: `将导出「${doc.title}」（${format.value}）。<br><br>导出文件会添加水印：<b>${user.value.name} · ${new Date().toLocaleString('zh-CN')}</b>，并记录审计。`,
     ok: '确认导出',
     onOk: async () => {
-      await exportDocument(doc.id, format.value)
-      exports.value.unshift({
-        time: new Date().toLocaleString('zh-CN'),
-        title: doc.title,
-        fmt: format.value,
-      })
-      toast('导出成功，已加水印并记录审计', 'ok')
+      try {
+        await exportDocument(doc.id, format.value, doc.title)
+        exports.value.unshift({
+          time: new Date().toLocaleString('zh-CN'),
+          title: doc.title,
+          fmt: format.value,
+        })
+        toast('导出成功，已加水印并记录审计', 'ok')
+      } catch (err) {
+        toast(err instanceof Error ? err.message : '导出失败', 'err')
+      }
     },
   })
 }
 
 onMounted(async () => {
-  docs.value = await fetchDocs()
+  try {
+    // 真实文档列表已按 JWT 权限收窄，前端只负责展示
+    const page = await listDocuments({ size: 100 })
+    docs.value = page.items.map((item) => ({
+      id: item.docId,
+      title: item.title,
+      dept: item.deptId,
+      deptName: item.deptName,
+      level: item.level,
+      type: (['pdf', 'docx', 'xlsx'].includes(item.docType ?? '')
+        ? item.docType
+        : 'docx') as Doc['type'],
+      pages: item.pageCount ?? 0,
+      chunks: item.chunkCount,
+      version: item.version,
+      status: item.indexStatus === 'indexed'
+        ? 'indexed'
+        : item.indexStatus === 'offline'
+          ? 'offline'
+          : 'indexing',
+      updated: item.createdAt,
+      excerpt: '',
+    }))
+  } catch {
+    docs.value = await fetchDocs()
+  }
   selectedDocId.value = visibleList.value[0]?.id ?? ''
 })
 </script>

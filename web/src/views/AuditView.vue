@@ -80,16 +80,12 @@ const scopeText = computed(() =>
 
 const filtered = computed(() => {
   const keyword = userFilter.value.trim()
-  let list = audits.value.filter(
+  // 数据范围（负责人只看本部门）已由服务端收窄，前端只做列表内筛选
+  return audits.value.filter(
     (item) =>
       (!keyword || item.user.includes(keyword)) &&
       (!actionFilter.value || item.action === actionFilter.value),
   )
-  // 原型简化：负责人不查看管理员记录
-  if (auth.user?.key === 'manager') {
-    list = list.filter((item) => item.role !== '管理员')
-  }
-  return list
 })
 
 onMounted(async () => {

@@ -28,8 +28,10 @@ import type {
   SearchResultItem,
   Source,
   TaskItem,
+  TaskStatus,
 } from '../types'
-import { request } from './http'
+import { BASE_URL, request } from './http'
+import { auth } from '../stores/auth'
 
 /** 模拟网络延迟，让加载态、打字机等交互在开发时可见。 */
 const delay = (ms = 150) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -83,16 +85,65 @@ export async function fetchDrafts(): Promise<Draft[]> {
   return DRAFTS.map((d) => ({ ...d }))
 }
 
-/** 入库任务列表：任务监控页使用。 */
-export async function fetchTasks(): Promise<TaskItem[]> {
-  await delay(80)
-  return TASKS.map((t) => ({ ...t }))
+/** 把两个时间点换算成「耗时」展示文本。 */
+function elapsedText(start: string, end: string | null): string {
+  const seconds = Math.max(
+    0,
+    Math.round(((end ? new Date(end) : new Date()).getTime() - new Date(start).getTime()) / 1000),
+  )
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m${seconds % 60}s`
 }
 
-/** 审计记录：审计页使用；权限范围由服务端按角色收窄。 */
+/** 入库任务列表：优先真实接口，失败回退 mock。 */
+export async function fetchTasks(): Promise<TaskItem[]> {
+  try {
+    const body = await request<{ items: BackendTask[] }>('/v1/kb/tasks?size=100')
+    return body.items.map((task) => ({
+      id: task.task_id,
+      file: task.file_name ?? task.task_id.slice(0, 8),
+      status: task.status as TaskStatus,
+      retry: task.retry_count,
+      elapsed: elapsedText(task.created_at, task.finished_at),
+    }))
+  } catch {
+    await delay(80)
+    return TASKS.map((t) => ({ ...t }))
+  }
+}
+
+interface BackendAudit {
+  user_id: string
+  role: string | null
+  dept_id: string | null
+  action: string
+  request_id: string | null
+  retrieved_doc_ids: string[] | null
+  latency_ms: number | null
+  degraded: boolean
+  result_status: string
+  created_at: string
+}
+
+/** 审计记录：服务端按角色收窄范围；后端不可用时回退 mock。 */
 export async function fetchAudits(): Promise<AuditItem[]> {
-  await delay(80)
-  return AUDITS.map((a) => ({ ...a }))
+  try {
+    const body = await request<{ items: BackendAudit[] }>('/v1/audit?size=100')
+    return body.items.map((item) => ({
+      time: item.created_at.slice(0, 19).replace('T', ' '),
+      user: item.user_id,
+      role: item.role ?? '',
+      action: item.action,
+      input: item.request_id ?? '',
+      docs: item.retrieved_doc_ids?.length ? `${item.retrieved_doc_ids.length} 篇` : '—',
+      ms: item.latency_ms ?? 0,
+      degraded: item.degraded,
+      result: item.result_status === 'ok' ? 'ok' : 'error',
+    }))
+  } catch {
+    await delay(80)
+    return AUDITS.map((a) => ({ ...a }))
+  }
 }
 
 /**
@@ -165,16 +216,17 @@ export async function validateText(text: string): Promise<ReviewIssue[]> {
   }
 }
 
-/** 下线文档：下线后不再进入检索结果，操作需留审计。 */
+/** 下线文档：删除索引并置 offline，操作留审计。 */
 export async function offlineDocument(id: string): Promise<void> {
-  void id
-  await delay(120)
+  await request(`/v1/kb/documents/${id}`, { method: 'DELETE' })
 }
 
-/** 重建索引：投递异步任务，接口立即返回。 */
-export async function reindexDocument(id: string): Promise<void> {
-  void id
-  await delay(120)
+/** 重建索引：异步任务，接口立即返回任务号。 */
+export async function reindexDocument(id: string): Promise<string | null> {
+  const body = await request<{ task_id?: string }>(`/v1/kb/documents/${id}/reindex`, {
+    method: 'POST',
+  })
+  return body.task_id ?? null
 }
 
 /** 上传文档：multipart 直传，后端只建任务，解析由 Worker 异步完成。 */
@@ -197,6 +249,7 @@ interface BackendTask {
   error: string | null
   created_at: string
   finished_at: string | null
+  file_name?: string | null
 }
 
 export interface TaskState {
@@ -225,24 +278,53 @@ export async function getTask(taskId: string): Promise<TaskState> {
   }
 }
 
-/** 导出文档：水印与审计由服务端完成，这里只返回成功标记。 */
-export async function exportDocument(docId: string, fmt: string): Promise<{ watermark: string }> {
-  void docId
-  void fmt
-  await delay(120)
-  return { watermark: 'ok' }
+/** 导出文档：服务端加水印并写审计，前端触发浏览器下载。 */
+export async function exportDocument(
+  docId: string,
+  fmt: string,
+  filename?: string,
+): Promise<void> {
+  const response = await fetch(`${BASE_URL}/v1/export`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
+    },
+    body: JSON.stringify({ doc_id: docId, format: fmt.toLowerCase() }),
+  })
+  if (!response.ok) {
+    throw new Error(`导出失败（${response.status}）`)
+  }
+
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${filename ?? docId}.pdf`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/** 读取运行时配置；后端不可用时返回 null，页面保留默认值。 */
+export async function readConfig(): Promise<Record<string, unknown> | null> {
+  try {
+    return await request<Record<string, unknown>>('/v1/admin/config')
+  } catch {
+    return null
+  }
 }
 
 /** 保存模型与检索参数：写入 app_config 并记录审计。 */
 export async function saveConfig(payload: Record<string, unknown>): Promise<void> {
-  void payload
-  await delay(120)
+  await request('/v1/admin/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
 }
 
-/** 重新投递失败任务：重试计数由服务端累加。 */
+/** 重新投递失败任务；服务端校验状态与权限。 */
 export async function retryTask(id: string): Promise<void> {
-  void id
-  await delay(120)
+  await request(`/v1/kb/tasks/${id}/retry`, { method: 'POST' })
 }
 
 // ---------------------------------------------------------------- 真实接口

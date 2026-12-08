@@ -104,6 +104,7 @@ function isOffline(id: string) {
 function statusText(value: string): string {
   if (value === 'indexed') return '已索引'
   if (value === 'indexing') return '索引中'
+  if (value === 'embedding') return '向量化中'
   if (value === 'failed') return '失败'
   if (value === 'offline') return '已下线'
   return value
@@ -155,16 +156,25 @@ function offline(doc: KbRow) {
     ok: '确认下线',
     danger: true,
     onOk: async () => {
-      await offlineDocument(doc.id)
-      offlineIds.add(doc.id)
-      toast('已下线', 'warn')
+      try {
+        await offlineDocument(doc.id)
+        offlineIds.add(doc.id)
+        toast('已下线', 'warn')
+      } catch (err) {
+        toast(err instanceof Error ? err.message : '下线失败', 'err')
+      }
     },
   })
 }
 
 async function reindex(doc: KbRow) {
-  await reindexDocument(doc.id)
-  toast('已投递重建索引任务，处理中…')
+  try {
+    await reindexDocument(doc.id)
+    toast('已投递重建索引任务，处理中…')
+    loadDocs()
+  } catch (err) {
+    toast(err instanceof Error ? err.message : '重建失败', 'err')
+  }
 }
 
 // ---------------------------------------------------------------- 入库任务轮询

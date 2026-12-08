@@ -6,7 +6,7 @@
  */
 import { auth } from '../stores/auth'
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8010'
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8010'
 
 /** 带状态码与业务错误码的异常，页面据此区分 403 与「后端不可用」。 */
 export class ApiError extends Error {

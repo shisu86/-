@@ -77,11 +77,15 @@ function retry(task: TaskItem) {
     body: `任务 ${task.id} 将重新进入解析队列，重试计数将累加。`,
     ok: '重新投递',
     onOk: async () => {
-      await retryTask(task.id)
-      task.status = 'parsing'
-      task.retry += 1
-      task.elapsed = '0s'
-      toast('已重新投递', 'ok')
+      try {
+        await retryTask(task.id)
+        task.status = 'parsing'
+        task.retry += 1
+        task.elapsed = '0s'
+        toast('已重新投递', 'ok')
+      } catch (err) {
+        toast(err instanceof Error ? err.message : '重试失败', 'err')
+      }
     },
   })
 }

@@ -23,6 +23,7 @@ _DEFAULT_CONFIG: dict[str, Any] = {
     "llm_model": settings.llm_model,
     "embed_model": settings.embedding_model,
     "temperature": settings.llm_temperature,
+    "max_tokens": settings.llm_max_tokens,
     "top_k_vec": settings.retrieval_top_k_vec,
     "top_k_es": settings.retrieval_top_k_kw,
     "rrf_k": settings.retrieval_rrf_k,

@@ -53,9 +53,9 @@
 </template>
 
 <script setup lang="ts">
-/** 模型与检索参数配置；保存后由服务端写入 app_config 并记录审计。 */
-import { reactive, ref } from 'vue'
-import { saveConfig } from '../api'
+/** 模型与检索参数配置；进入页面读取服务端配置，保存后写入 app_config 并记录审计。 */
+import { onMounted, reactive, ref } from 'vue'
+import { readConfig, saveConfig } from '../api'
 import { toast } from '../stores/ui'
 
 const form = reactive({
@@ -77,11 +77,42 @@ const switches = reactive([
 
 const saving = ref(false)
 
+onMounted(async () => {
+  const config = await readConfig()
+  if (!config) return
+  // 后端字段与表单字段一一映射；缺省时保留页面默认值
+  form.llm = String(config.llm_model ?? form.llm)
+  form.embedding = String(config.embed_model ?? form.embedding)
+  form.temperature = String(config.temperature ?? form.temperature)
+  form.maxContext = String(config.max_tokens ?? form.maxContext)
+  form.vectorTopK = String(config.top_k_vec ?? form.vectorTopK)
+  form.keywordTopK = String(config.top_k_es ?? form.keywordTopK)
+  form.rrfK = String(config.rrf_k ?? form.rrfK)
+  form.timeout = String(config.search_timeout ?? form.timeout)
+  switches[0].on = Boolean(config.degrade_enabled ?? switches[0].on)
+  switches[1].on = Boolean(config.audit_enabled ?? switches[1].on)
+  switches[2].on = Boolean(config.watermark_enabled ?? switches[2].on)
+})
+
 async function save() {
   saving.value = true
   try {
-    await saveConfig({ ...form, switches: switches.map((s) => ({ label: s.label, on: s.on })) })
+    await saveConfig({
+      llm_model: form.llm,
+      embed_model: form.embedding,
+      temperature: Number(form.temperature),
+      max_tokens: Number(form.maxContext),
+      top_k_vec: Number(form.vectorTopK),
+      top_k_es: Number(form.keywordTopK),
+      rrf_k: Number(form.rrfK),
+      search_timeout: Number(form.timeout),
+      degrade_enabled: switches[0].on,
+      audit_enabled: switches[1].on,
+      watermark_enabled: switches[2].on,
+    })
     toast('配置已保存，变更已记录审计', 'ok')
+  } catch (err) {
+    toast(err instanceof Error ? err.message : '保存失败', 'err')
   } finally {
     saving.value = false
   }

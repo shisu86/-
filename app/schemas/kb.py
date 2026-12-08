@@ -67,6 +67,17 @@ class TaskStatus(BaseModel):
     error: str | None = None
     created_at: str
     finished_at: str | None = None
+    # 原始文件名，任务列表展示用；单任务查询也返回
+    file_name: str | None = None
+
+
+class TaskListPage(BaseModel):
+    """任务列表分页，仅管理端使用。"""
+
+    total: int
+    page: int
+    size: int
+    items: list[TaskStatus]
 
 
 class DocumentDetail(BaseModel):

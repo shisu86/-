@@ -27,6 +27,7 @@ from ..schemas.kb import (
     SearchHit,
     SearchRequest,
     SearchResponse,
+    TaskListPage,
     TaskStatus,
     UploadResponse,
 )
@@ -270,6 +271,74 @@ async def upload_document(
 
 # ---------------------------------------------------------------- 任务状态
 
+@router.get("/tasks", response_model=TaskListPage)
+async def list_tasks(
+    status: str | None = None,
+    page: int = 1,
+    size: int = 20,
+    user: UserCtx = Depends(get_current_user),
+) -> TaskListPage:
+    """任务列表：普通用户只看自己，Manager 看本部门范围，Admin 全局。"""
+    if page < 1:
+        raise AppError(400, "ERR_INVALID_ARGUMENT", "page 必须大于 0")
+    if not 1 <= size <= 100:
+        raise AppError(400, "ERR_INVALID_ARGUMENT", "size 必须在 1-100 之间")
+
+    params: list[object] = []
+    conditions: list[str] = []
+    role = user.role.lower()
+
+    if role == "admin":
+        pass
+    elif role == "manager":
+        if "*" not in user.dept_scope:
+            params.append(list(user.dept_scope))
+            conditions.append(f"t.dept_id = ANY(${len(params)}::text[])")
+    else:
+        params.append(user.user_id)
+        conditions.append(f"t.uploader_id = ${len(params)}")
+
+    if status:
+        params.append(status)
+        conditions.append(f"t.status = ${len(params)}")
+
+    where = " AND ".join(conditions) if conditions else "TRUE"
+    params.extend([size, (page - 1) * size])
+
+    rows = await _get_pool().fetch(
+        f"""SELECT t.id, t.status, t.parser_engine, t.retry_count,
+                   t.error_msg, t.created_at, t.finished_at, t.original_name,
+                   (SELECT d.id FROM document d WHERE d.task_id = t.id LIMIT 1) AS doc_id,
+                   COUNT(*) OVER() AS total
+              FROM ingest_task t
+             WHERE {where}
+             ORDER BY t.created_at DESC
+             LIMIT ${len(params) - 1} OFFSET ${len(params)}""",
+        *params,
+    )
+
+    total = int(rows[0]["total"]) if rows else 0
+    return TaskListPage(
+        total=total,
+        page=page,
+        size=size,
+        items=[
+            TaskStatus(
+                task_id=str(row["id"]),
+                status=row["status"],
+                parser_engine=row["parser_engine"],
+                retry_count=row["retry_count"],
+                doc_id=str(row["doc_id"]) if row["doc_id"] else None,
+                error=row["error_msg"],
+                created_at=row["created_at"].isoformat(),
+                finished_at=row["finished_at"].isoformat() if row["finished_at"] else None,
+                file_name=row["original_name"],
+            )
+            for row in rows
+        ],
+    )
+
+
 @router.get("/tasks/{task_id}", response_model=TaskStatus)
 async def get_task_status(
     task_id: str,
@@ -303,6 +372,7 @@ async def get_task_status(
         error=row["error_msg"],
         created_at=row["created_at"].isoformat(),
         finished_at=row["finished_at"].isoformat() if row["finished_at"] else None,
+        file_name=None,
     )
 
 
