@@ -72,7 +72,8 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { fetchDrafts, generateDraft } from '../api'
+import { confirmDraft, fetchDrafts, generateDraft } from '../api'
+import { streamDraft } from '../api/stream'
 import { openModal, toast } from '../stores/ui'
 
 const route = useRoute()
@@ -84,6 +85,9 @@ const editContent = ref('')
 const showConfirm = ref(false)
 const generating = ref(false)
 const step = ref(1)
+// 当前草稿的会话标识，确认保存时需要
+const threadId = ref('')
+const controller = ref<AbortController | null>(null)
 let timer: number | undefined
 
 function stepClass(index: number) {
@@ -106,22 +110,59 @@ async function generate() {
   generating.value = true
   showConfirm.value = false
   output.value = ''
+  threadId.value = ''
   step.value = 2
 
-  const text = await generateDraft(points.value, docType.value)
-  let cursor = 0
-  timer = window.setInterval(() => {
-    cursor += 1
-    output.value = text.slice(0, cursor)
-    if (cursor >= text.length) {
-      window.clearInterval(timer)
+  const abort = new AbortController()
+  controller.value = abort
+  let pausedThread = ''
+
+  try {
+    // 服务端流式生成：sources → token → interrupt
+    await streamDraft(
+      points.value,
+      (event) => {
+        if (event.event === 'token') {
+          output.value += event.data.text
+        } else if (event.event === 'interrupt') {
+          pausedThread = event.data.thread_id
+        } else if (event.event === 'error') {
+          toast(event.data.message, 'err')
+        }
+      },
+      abort.signal,
+    )
+
+    if (!pausedThread) {
       generating.value = false
-      editContent.value = text
-      showConfirm.value = true
-      step.value = 3
-      toast('初稿已生成，等待人工确认', 'ok')
+      return
     }
-  }, 12)
+
+    threadId.value = pausedThread
+    editContent.value = output.value
+    showConfirm.value = true
+    step.value = 3
+    generating.value = false
+    toast('初稿已生成，等待人工确认', 'ok')
+  } catch {
+    // 后端不可用：回退本地样例，保持页面可演示
+    const text = await generateDraft(points.value, docType.value)
+    let cursor = 0
+    timer = window.setInterval(() => {
+      cursor += 1
+      output.value = text.slice(0, cursor)
+      if (cursor >= text.length) {
+        window.clearInterval(timer)
+        generating.value = false
+        editContent.value = text
+        showConfirm.value = true
+        step.value = 3
+        toast('初稿已生成（本地样例），等待人工确认', 'ok')
+      }
+    }, 12)
+  } finally {
+    controller.value = null
+  }
 }
 
 function saveDraft() {
@@ -134,7 +175,15 @@ function saveDraft() {
     title: '确认保存定稿？',
     body: '保存后将记录 AI 初稿与本次人工修改差异，并写入审计。',
     ok: '确认保存',
-    onOk: () => {
+    onOk: async () => {
+      if (threadId.value) {
+        try {
+          await confirmDraft(threadId.value, content)
+        } catch (err) {
+          toast(err instanceof Error ? err.message : '保存失败', 'err')
+          return
+        }
+      }
       output.value = content
       showConfirm.value = false
       step.value = 4
@@ -181,6 +230,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  controller.value?.abort()
   if (timer) window.clearInterval(timer)
 })
 </script>

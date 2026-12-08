@@ -170,12 +170,27 @@ export async function askQuestion(
   }
 }
 
-/** 生成初稿。真实实现会先召回素材再调用大模型，这里直接返回固定样例。 */
+/** 生成初稿（本地样例，仅在流式接口不可用时兜底）。 */
 export async function generateDraft(points: string, docType: string): Promise<string> {
   void points
   void docType
   await delay(300)
   return SAMPLE_DRAFT
+}
+
+/** 确认保存定稿：服务端记录 AI 初稿与人工修改差异。 */
+export async function confirmDraft(
+  threadId: string,
+  editedContent: string,
+): Promise<void> {
+  const requestId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `confirm-${Date.now()}`
+  await request(`/v1/draft/${threadId}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ request_id: requestId, edited_content: editedContent }),
+  })
 }
 
 interface BackendReviewIssue {

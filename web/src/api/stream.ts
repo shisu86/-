@@ -1,5 +1,5 @@
 /**
- * SSE 流式问答。
+ * SSE 流式接口（问答与起草共用解析逻辑）。
  *
  * 术语：SSE（Server-Sent Events）是服务端单向推送文本的协议，
  * 每行 `event:` / `data:` 组成一条事件，事件之间用空行分隔。
@@ -23,24 +23,33 @@ export type QaEvent =
   | { event: 'done'; data: { degraded: boolean; status: string } }
   | { event: 'error'; data: { code: string; message: string } }
 
-/** 发起问答并逐事件回调；signal 用于「停止生成」。 */
-export async function streamQa(
-  query: string,
-  onEvent: (event: QaEvent) => void,
+export type DraftEvent =
+  | { event: 'sources'; data: { sources: QaSource[]; degraded: boolean } }
+  | { event: 'token'; data: { text: string } }
+  | { event: 'interrupt'; data: { thread_id: string; status: string } }
+  | { event: 'error'; data: { code: string; message: string } }
+
+type SseEvent = { event: string; data: unknown }
+
+/** 通用 SSE 请求：鉴权、逐事件回调、支持中断。 */
+async function streamSse(
+  path: string,
+  body: unknown,
+  onEvent: (event: SseEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${BASE_URL}/v1/qa/stream`, {
+  const response = await fetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
     },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify(body),
     signal,
   })
 
   if (!response.ok || !response.body) {
-    throw new Error(`问答请求失败（${response.status}）`)
+    throw new Error(`请求失败（${response.status}）`)
   }
 
   const reader = response.body.getReader()
@@ -63,7 +72,7 @@ export async function streamQa(
   }
 }
 
-function dispatch(raw: string, onEvent: (event: QaEvent) => void) {
+function dispatch(raw: string, onEvent: (event: SseEvent) => void) {
   let eventName = 'message'
   const dataLines: string[] = []
 
@@ -79,8 +88,36 @@ function dispatch(raw: string, onEvent: (event: QaEvent) => void) {
 
   if (!dataLines.length) return
   try {
-    onEvent({ event: eventName, data: JSON.parse(dataLines.join('\n')) } as QaEvent)
+    onEvent({ event: eventName, data: JSON.parse(dataLines.join('\n')) })
   } catch {
     // 分片异常不应打断整条流，跳过即可
   }
+}
+
+/** 知识问答：逐段返回回答。 */
+export async function streamQa(
+  query: string,
+  onEvent: (event: QaEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  await streamSse('/v1/qa/stream', { query }, (event) => onEvent(event as QaEvent), signal)
+}
+
+/** 公文起草：sources → token → interrupt。 */
+export async function streamDraft(
+  points: string,
+  onEvent: (event: DraftEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const requestId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `draft-${Date.now()}-${Math.random().toString(16).slice(2)}`
+
+  await streamSse(
+    '/v1/draft/stream',
+    { request_id: requestId, points },
+    (event) => onEvent(event as DraftEvent),
+    signal,
+  )
 }
