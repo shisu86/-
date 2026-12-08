@@ -16,6 +16,20 @@ from ..db_sync import get_sync_conn
 logger = logging.getLogger("app.services.draft")
 
 
+def list_by_user(user_id: str, limit: int = 50) -> list[dict]:
+    """当前用户的草稿列表，最近更新的在前。"""
+    with get_sync_conn(dict_row) as conn:
+        return conn.execute(
+            """SELECT d.thread_id, d.title, d.status, d.updated_at
+                 FROM draft d
+                 JOIN conversation c ON c.id = d.conversation_id
+                WHERE c.user_id = %s
+                ORDER BY d.updated_at DESC
+                LIMIT %s""",
+            (user_id, limit),
+        ).fetchall()
+
+
 def find_by_request(request_id: str) -> dict | None:
     """幂等查询：同一 request_id 只允许一次起草。"""
     with get_sync_conn(dict_row) as conn:

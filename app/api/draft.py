@@ -22,7 +22,12 @@ from .. import audit, db
 from ..clients import llm
 from ..errors import AppError
 from ..logging import trace_id_ctx
-from ..schemas.draft import DraftConfirmRequest, DraftRequest
+from ..schemas.draft import (
+    DraftConfirmRequest,
+    DraftListItem,
+    DraftListPage,
+    DraftRequest,
+)
 from ..security import UserCtx, get_current_user
 from ..services import draft, draft_graph, retrieval
 
@@ -82,6 +87,26 @@ async def _write_audit(
         degraded=degraded,
         result_status=result_status,
         ip=request.client.host if request.client else None,
+    )
+
+
+@router.get("", response_model=DraftListPage)
+async def list_drafts(
+    user: UserCtx = Depends(get_current_user),
+) -> DraftListPage:
+    """我的草稿：只返回本人创建的记录。"""
+    rows = await asyncio.to_thread(draft.list_by_user, user.user_id)
+    return DraftListPage(
+        total=len(rows),
+        items=[
+            DraftListItem(
+                thread_id=row["thread_id"],
+                title=row["title"],
+                status=row["status"],
+                updated_at=row["updated_at"].isoformat(),
+            )
+            for row in rows
+        ],
     )
 
 

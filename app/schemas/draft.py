@@ -12,3 +12,15 @@ class DraftRequest(BaseModel):
 class DraftConfirmRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128)
     edited_content: str = Field(min_length=1, max_length=50000)
+
+
+class DraftListItem(BaseModel):
+    thread_id: str
+    title: str | None = None
+    status: str
+    updated_at: str
+
+
+class DraftListPage(BaseModel):
+    total: int
+    items: list[DraftListItem]

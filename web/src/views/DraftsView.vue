@@ -38,7 +38,7 @@
 /** 我的草稿；待确认的草稿可跳回起草页继续确认，已保存的只读查看。 */
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { fetchDrafts } from '../api'
+import { fetchMyDrafts } from '../api'
 import type { Draft } from '../types'
 import { draftBadge } from '../utils/labels'
 
@@ -50,6 +50,6 @@ function openDraft(id: string) {
 }
 
 onMounted(async () => {
-  drafts.value = await fetchDrafts()
+  drafts.value = await fetchMyDrafts()
 })
 </script>

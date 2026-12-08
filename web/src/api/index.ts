@@ -79,7 +79,26 @@ export async function searchDocs(params: SearchParams): Promise<Doc[]> {
   return list.map((d) => ({ ...d }))
 }
 
-/** 我的草稿列表。 */
+/** 我的草稿列表：真实接口优先，失败回退 mock。 */
+export async function fetchMyDrafts(): Promise<Draft[]> {
+  try {
+    const body = await request<{
+      items: { thread_id: string; title: string | null; status: string; updated_at: string }[]
+    }>('/v1/draft')
+    return body.items.map((item) => ({
+      id: item.thread_id,
+      title: item.title ?? '（未命名草稿）',
+      status: item.status as Draft['status'],
+      updated: item.updated_at.slice(0, 19).replace('T', ' '),
+      owner: '我',
+    }))
+  } catch {
+    await delay(80)
+    return DRAFTS.map((d) => ({ ...d }))
+  }
+}
+
+/** mock 草稿列表，起草页从 query 恢复时兜底使用。 */
 export async function fetchDrafts(): Promise<Draft[]> {
   await delay(80)
   return DRAFTS.map((d) => ({ ...d }))
