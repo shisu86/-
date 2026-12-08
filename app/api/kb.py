@@ -13,6 +13,7 @@ import time
 import uuid
 from pathlib import Path
 
+from asyncpg.exceptions import UniqueViolationError
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from .. import audit, db
@@ -32,7 +33,7 @@ from ..schemas.kb import (
     UploadResponse,
 )
 from ..security import UserCtx, get_current_user
-from ..services import parse, retrieval
+from ..services import parse, rate_limit, retrieval
 from ..services.task_access import can_view_task
 from ..settings import settings
 from ..tasks.ingest import parse_document_task
@@ -143,6 +144,7 @@ async def upload_document(
     security_level: int = Form(...),
     request_id: str = Form(...),
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("upload")),
 ) -> UploadResponse:
     """上传文件并建解析任务。
 
@@ -215,21 +217,28 @@ async def upload_document(
             dedup=True,
         )
 
-    task_id = await pool.fetchval(
-        """INSERT INTO ingest_task
-               (request_id, file_md5, original_name, file_path, file_size, dept_id,
-                security_level, uploader_id, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
-           RETURNING id""",
-        request_id,
-        md5,
-        file.filename or path.name,
-        str(path),
-        size,
-        dept_id,
-        security_level,
-        user.user_id,
-    )
+    try:
+        task_id = await pool.fetchval(
+            """INSERT INTO ingest_task
+                   (request_id, file_md5, original_name, file_path, file_size, dept_id,
+                    security_level, uploader_id, status)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+               RETURNING id""",
+            request_id,
+            md5,
+            file.filename or path.name,
+            str(path),
+            size,
+            dept_id,
+            security_level,
+            user.user_id,
+        )
+    except UniqueViolationError as exc:
+        # 上面的 SELECT 检查与 INSERT 之间存在 TOCTOU 窗口：
+        # 两个并发请求可能同时通过检查，真正的去重由 request_id 唯一约束兜底。
+        # 不兜住会变成 500，这里按业务冲突返回 409，并清掉本次落盘的文件。
+        path.unlink(missing_ok=True)
+        raise AppError(409, "ERR_DUPLICATE", "request_id 已使用") from exc
 
     try:
         # Celery 的投递是同步阻塞调用，放到线程里避免卡住事件循环
@@ -383,6 +392,7 @@ async def search_documents(
     payload: SearchRequest,
     request: Request,
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("search")),
 ) -> SearchResponse:
     """检索片段。权限条件由服务端决定，请求参数只能在同一方向上收窄。"""
     started = time.perf_counter()

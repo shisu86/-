@@ -29,7 +29,8 @@ from ..schemas.draft import (
     DraftRequest,
 )
 from ..security import UserCtx, get_current_user
-from ..services import draft, draft_graph, retrieval
+from ..services import draft, draft_graph, idempotency, rate_limit, retrieval
+from ..settings import settings
 
 router = APIRouter(prefix="/v1/draft", tags=["draft"])
 
@@ -115,6 +116,7 @@ async def draft_stream(
     payload: DraftRequest,
     request: Request,
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("draft")),
 ) -> StreamingResponse:
     """流式起草。生成完成后进入人工确认，不返回最终定稿。"""
     pool = db.get_pool()
@@ -240,44 +242,79 @@ async def confirm_draft(
     payload: DraftConfirmRequest,
     request: Request,
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("confirm")),
 ) -> dict:
-    """提交人工定稿；记录 AI 初稿与修改差异。"""
+    """提交人工定稿；记录 AI 初稿与修改差异。
+
+    幂等（docs/11 5.3）：同一个 request_id 重发时返回首次结果，
+    而不是因为草稿已 saved 报 409——前端超时重试不应该看到「已保存」错误。
+    不同 request_id 重复确认同一草稿，仍然按状态返回 409。
+    """
     started = time.perf_counter()
-    row = await asyncio.to_thread(draft.get_for_confirm, thread_id)
-    if row is None:
-        raise AppError(404, "ERR_NOT_FOUND", "草稿不存在")
-    if row["user_id"] != user.user_id:
-        raise AppError(403, "ERR_FORBIDDEN", "只能确认自己的草稿")
-    if row["status"] == "saved":
-        raise AppError(409, "ERR_DUPLICATE", "草稿已确认保存")
-    if row["status"] != _CONFIRMABLE:
-        raise AppError(422, "ERR_INVALID_STATE", "草稿当前状态不可确认")
+    pool = db.get_pool()
+    if pool is None:
+        raise AppError(503, "ERR_DB_UNAVAILABLE", "数据库未就绪")
 
-    # 有 checkpoint 时恢复图；没有时直接保存（草稿状态以 PostgreSQL 为准）
-    if draft_graph.has_checkpointer():
-        await draft_graph.get_graph().ainvoke(
-            Command(resume=payload.edited_content),
-            draft_graph.thread_config(thread_id),
-        )
-    else:
-        logger.info(
-            "未启用 checkpoint，直接保存定稿: thread_id=%s", thread_id
-        )
-
-    saved = await asyncio.to_thread(
-        draft.mark_confirmed, thread_id, payload.edited_content, user.user_id
-    )
-    if not saved:
-        # 并发确认：另一个请求已先保存
-        raise AppError(409, "ERR_DUPLICATE", "草稿已确认保存")
-
-    await _write_audit(
-        request,
-        user,
-        action="confirm",
+    state = await idempotency.begin(
+        pool,
         request_id=payload.request_id,
-        prompt=payload.edited_content[:500],
-        doc_ids=[],
-        started=started,
+        user_id=user.user_id,
+        action="draft_confirm",
+        ttl_seconds=settings.idempotency_ttl_seconds,
     )
+    if state.state == idempotency.DONE:
+        logger.info("确认请求重放: request_id=%s", payload.request_id)
+        return {
+            "code": 0,
+            "status": "saved",
+            "thread_id": state.response_ref or thread_id,
+            "idempotent": True,
+        }
+    if state.state == idempotency.PROCESSING:
+        raise AppError(409, "ERR_DUPLICATE", "请求处理中，请勿重复提交")
+
+    try:
+        row = await asyncio.to_thread(draft.get_for_confirm, thread_id)
+        if row is None:
+            raise AppError(404, "ERR_NOT_FOUND", "草稿不存在")
+        if row["user_id"] != user.user_id:
+            raise AppError(403, "ERR_FORBIDDEN", "只能确认自己的草稿")
+        if row["status"] == "saved":
+            raise AppError(409, "ERR_DUPLICATE", "草稿已确认保存")
+        if row["status"] != _CONFIRMABLE:
+            raise AppError(422, "ERR_INVALID_STATE", "草稿当前状态不可确认")
+
+        # 有 checkpoint 时恢复图；没有时直接保存（草稿状态以 PostgreSQL 为准）
+        if draft_graph.has_checkpointer():
+            await draft_graph.get_graph().ainvoke(
+                Command(resume=payload.edited_content),
+                draft_graph.thread_config(thread_id),
+            )
+        else:
+            logger.info(
+                "未启用 checkpoint，直接保存定稿: thread_id=%s", thread_id
+            )
+
+        saved = await asyncio.to_thread(
+            draft.mark_confirmed, thread_id, payload.edited_content, user.user_id
+        )
+        if not saved:
+            # 并发确认：另一个不同 request_id 的请求已先保存
+            raise AppError(409, "ERR_DUPLICATE", "草稿已确认保存")
+
+        await _write_audit(
+            request,
+            user,
+            action="confirm",
+            request_id=payload.request_id,
+            prompt=payload.edited_content[:500],
+            doc_ids=[],
+            started=started,
+        )
+    except Exception:
+        # 业务失败要释放幂等键，否则同一个 request_id 在窗口内永远 409
+        await idempotency.fail(pool, payload.request_id)
+        raise
+
+    await idempotency.finish(pool, payload.request_id, thread_id)
     return {"code": 0, "status": "saved", "thread_id": thread_id}

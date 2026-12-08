@@ -6,7 +6,7 @@ from .. import db
 from ..errors import AppError
 from ..schemas.qa import QaRequest
 from ..security import UserCtx, get_current_user
-from ..services import qa
+from ..services import qa, rate_limit
 
 router = APIRouter(prefix="/v1/qa", tags=["qa"])
 
@@ -23,6 +23,7 @@ async def qa_stream(
     payload: QaRequest,
     request: Request,
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("qa")),
 ) -> StreamingResponse:
     """流式问答。事件格式见 app/services/qa.py 顶部说明。"""
     if payload.dept_id:

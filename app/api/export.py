@@ -13,7 +13,7 @@ from ..errors import AppError
 from ..logging import trace_id_ctx
 from ..schemas.export import ExportRequest
 from ..security import UserCtx, get_current_user
-from ..services import export
+from ..services import export, rate_limit
 
 router = APIRouter(tags=["export"])
 
@@ -26,6 +26,7 @@ async def export_document(
     payload: ExportRequest,
     request: Request,
     user: UserCtx = Depends(get_current_user),
+    _rl: None = Depends(rate_limit.rate_limited("export")),
 ) -> Response:
     """导出 PDF。文件带「用户名 + 导出时间」水印，操作留痕。"""
     started = time.perf_counter()

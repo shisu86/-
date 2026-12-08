@@ -111,6 +111,16 @@ class Settings(BaseSettings):
     # 扫描页渲染 DPI（每英寸点数）：越高越清晰、越慢；200 是清晰度与速度的折中
     ocr_render_dpi: int = 200
 
+    # 限流：按「用户 + 动作」计数，固定窗口 60 秒（docs/11 5.4 约定 10 次/分钟）。
+    # 只保护消耗资源或产生副作用的接口；列表查询与任务轮询不计数，
+    # 否则前端轮询任务状态会把自己限死。
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 10
+
+    # 幂等记录保留时长（秒）：同一 request_id 在该窗口内重发，返回首次结果。
+    # 窗口过短起不到防重作用，过长会让 request_id 复用更容易撞车，5 分钟是文档约定值。
+    idempotency_ttl_seconds: int = 300
+
     # 开发期前端跨域直连；生产由 Nginx 同源托管时置空
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
