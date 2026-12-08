@@ -3,9 +3,9 @@
 当前（B3）的边界：
 - 上传只落盘并建任务，解析由 Celery Worker 异步完成；
 - 支持 docx / pdf / xlsx，扫描页 OCR 在解析层处理（PaddleOCR 为可选依赖）；
-- Worker 写库后即标记 document.index_status='indexed'，
-  这是过渡约定；B6 接入 Milvus/ES 后，只有双索引就绪才置 indexed；
-- 检索只走 PG 关键词一路，degraded 恒为 false，C 阶段接入双路后才有真实降级。
+- 双索引全部写入成功后才把 document.index_status 置为 'indexed'；
+- 检索走 Milvus 向量召回 + ES 关键词召回，RRF 融合；
+  任一路不可用时降级到 PG 关键词检索，响应 degraded=true。
 """
 import asyncio
 import hashlib
@@ -325,7 +325,7 @@ async def search_documents(
     if payload.security_level is not None:
         max_level = min(payload.security_level, user.max_level)
 
-    hits, total = await retrieval.search_chunks(
+    hits, total, degraded = await retrieval.search_chunks(
         _get_pool(),
         query=payload.query.strip(),
         dept_scope=user.dept_scope,
@@ -344,7 +344,7 @@ async def search_documents(
 
     return SearchResponse(
         request_id=payload.request_id,
-        degraded=False,
+        degraded=degraded,
         total=total,
         hits=[SearchHit(**hit) for hit in hits],
     )

@@ -45,6 +45,8 @@ def ensure_collection() -> None:
     # dept_id 与 security_level 是权限过滤字段，检索时在 Milvus 内强制过滤
     schema.add_field("dept_id", DataType.VARCHAR, max_length=128)
     schema.add_field("security_level", DataType.INT8)
+    # doc_type 供检索时按文件类型收窄，属于过滤字段
+    schema.add_field("doc_type", DataType.VARCHAR, max_length=32)
     schema.add_field("title", DataType.VARCHAR, max_length=512)
     schema.add_field("status", DataType.VARCHAR, max_length=32)
     schema.add_field("embedding", DataType.FLOAT_VECTOR, dim=settings.embedding_dim)
@@ -93,6 +95,33 @@ def upsert_chunks(rows: list[dict]) -> list[int]:
     if isinstance(result, dict):
         return [int(item) for item in result.get("ids", [])]
     return [int(item) for item in getattr(result, "primary_keys", [])]
+
+
+def search(query_vector: list[float], filter_expr: str, top_k: int) -> list[dict]:
+    """向量召回。权限条件由调用方生成并传入，在 Milvus 内强制过滤。"""
+    try:
+        results = get_client().search(
+            collection_name=settings.milvus_collection,
+            data=[query_vector],
+            filter=filter_expr,
+            limit=top_k,
+            output_fields=["chunk_id", "doc_id"],
+            search_params={"metric_type": "COSINE", "params": {"ef": 64}},
+        )
+    except Exception as exc:
+        raise MilvusError(f"Milvus 检索失败：{exc}") from exc
+
+    hits: list[dict] = []
+    for item in results[0] if results else []:
+        entity = item.get("entity") or {}
+        hits.append(
+            {
+                "chunk_id": entity.get("chunk_id"),
+                "doc_id": entity.get("doc_id"),
+                "score": float(item.get("distance", 0.0)),
+            }
+        )
+    return hits
 
 
 def delete_document(doc_id: str) -> None:

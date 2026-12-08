@@ -13,8 +13,9 @@
 - M3 阶段 B3：解析支持 docx / pdf / xlsx，扫描页 OCR（PaddleOCR 可选依赖），切片保留页码
 - M3 阶段 B4：切片批量向量化（BGE-M3，1024 维），向量写入索引 outbox，支持本地模型与 vLLM 接口
 - M3 阶段 B6：outbox 消费、Milvus/ES 双索引写入、回填索引 ID、全部就绪才置 indexed
+- M3 阶段 C：权限感知检索（向量 + BM25 + RRF 融合，权限过滤下推，PG 降级与冷却）
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：C 权限感知检索（向量 + BM25 + RRF）
+- 下一阶段：D 知识问答（SSE 流式）
 
 ## 开发环境
 
@@ -91,6 +92,13 @@ npm run build      # 产物在 web/dist，可由内网静态服务器托管
 curl http://127.0.0.1:8010/healthz
 curl http://127.0.0.1:8010/readyz
 .venv/Scripts/python -m pytest -q
+```
+
+检索走「Milvus 向量召回 + ES 关键词召回 → RRF 融合」，权限条件下推到两个索引；
+任一路不可用会降级为 PG 关键词检索，响应里 `degraded=true`。越权检查：
+
+```bash
+.venv/Scripts/python scripts/check_permissions.py
 ```
 
 检索接口示例（Token 取自 `keys/dev_tokens.json`）：

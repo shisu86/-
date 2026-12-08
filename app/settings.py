@@ -73,6 +73,15 @@ class Settings(BaseSettings):
     # 是否启用双索引：关闭后向量化完成即置 success，不写 Milvus/ES
     index_enabled: bool = True
 
+    # 检索：两路各召回多少候选、RRF 的 k 值、降级冷却时间（秒）
+    retrieval_top_k_vec: int = 40
+    retrieval_top_k_kw: int = 40
+    retrieval_rrf_k: int = 60
+    retrieval_cooldown_seconds: int = 60
+    # 向量召回的最低余弦相似度：低于该值的切片视为不相关，避免「总能返回一屏」。
+    # 短文本相似度普遍偏高，0.6 是当前测试语料下的经验值，接入真实语料后需再校准。
+    retrieval_min_vector_score: float = 0.6
+
     # 文档解析
     # PDF 单页有效字符（不计空白）少于此值时视为扫描页，渲染成图片后走 OCR。
     # 调大：更多页面走 OCR，慢但能识别「少量文字 + 图片」的页；

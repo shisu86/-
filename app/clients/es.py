@@ -42,6 +42,7 @@ def ensure_index() -> None:
             "doc_id": {"type": "keyword"},
             "dept_id": {"type": "keyword"},
             "security_level": {"type": "integer"},
+            "doc_type": {"type": "keyword"},
             "title": {"type": "text", "analyzer": settings.es_analyzer},
             "content": {"type": "text", "analyzer": settings.es_analyzer},
             "status": {"type": "keyword"},
@@ -79,6 +80,46 @@ def upsert_chunks(rows: list[dict]) -> int:
     if errors:
         raise ElasticsearchError(f"ES 批量写入有 {len(errors)} 条失败")
     return int(success)
+
+
+def search(query: str, filters: dict, top_k: int) -> list[dict]:
+    """关键词召回（BM25）。权限条件放在 filters 的 bool.filter 里下推。
+
+    title^2 表示标题命中权重是正文的两倍，公文标题通常最能代表主题。
+    """
+    body = {
+        "bool": {
+            **filters["bool"],
+            "must": [
+                {
+                    "multi_match": {
+                        "query": query,
+                        "fields": ["title^2", "content"],
+                        # 默认是 OR：standard 分词会把中文切成单字，
+                        # 只要命中「验」「证」任一字就返回，噪声很大；
+                        # 改成 AND 后要求所有词都出现，与 PG 降级的拆词逻辑一致
+                        "operator": "and",
+                    }
+                }
+            ],
+        }
+    }
+    try:
+        response = get_client().search(index=settings.es_index, query=body, size=top_k)
+    except Exception as exc:
+        raise ElasticsearchError(f"ES 检索失败：{exc}") from exc
+
+    hits: list[dict] = []
+    for hit in response["hits"]["hits"]:
+        source = hit.get("_source") or {}
+        hits.append(
+            {
+                "chunk_id": source.get("chunk_id"),
+                "doc_id": source.get("doc_id"),
+                "score": float(hit.get("_score") or 0.0),
+            }
+        )
+    return hits
 
 
 def delete_document(doc_id: str) -> None:

@@ -37,7 +37,7 @@ class IndexSyncError(Exception):
 def _load_document(task_id: str) -> dict | None:
     with get_sync_conn(dict_row) as conn:
         return conn.execute(
-            """SELECT id, title, dept_id, security_level
+            """SELECT id, title, dept_id, security_level, doc_type
                  FROM document
                 WHERE task_id = %s""",
             (task_id,),
@@ -67,6 +67,7 @@ def _milvus_row(doc: dict, entry: dict) -> dict:
         "doc_id": str(doc["id"]),
         "dept_id": doc["dept_id"][:MAX_DEPT_LEN],
         "security_level": int(doc["security_level"]),
+        "doc_type": (doc.get("doc_type") or "")[:32],
         "title": (doc["title"] or "")[:MAX_TITLE_LEN],
         "status": "indexed",
         "embedding": payload["embedding"],
@@ -80,6 +81,7 @@ def _es_row(doc: dict, entry: dict) -> dict:
         "doc_id": str(doc["id"]),
         "dept_id": doc["dept_id"],
         "security_level": int(doc["security_level"]),
+        "doc_type": doc.get("doc_type") or "",
         "title": (doc["title"] or "")[:MAX_TITLE_LEN],
         "content": entry["content"],
         "status": "indexed",
@@ -145,6 +147,20 @@ def _count_not_done(document_id) -> int:
         )
 
 
+def _count_unindexed_chunks(document_id) -> int:
+    """没有索引 ID 的切片数：用于识别「outbox 缺失」的旧数据。"""
+    with get_sync_conn() as conn:
+        return int(
+            conn.execute(
+                """SELECT count(*)
+                     FROM doc_chunk
+                    WHERE document_id = %s
+                      AND (milvus_id IS NULL OR es_doc_id IS NULL)""",
+                (document_id,),
+            ).fetchone()[0]
+        )
+
+
 def _mark_document_ready(task_id: str, document_id) -> None:
     """全部切片双索引就绪：文档置 indexed，任务置 success。"""
     with get_sync_conn() as conn:
@@ -169,9 +185,13 @@ def _index_document(task_id: str) -> int:
 
     entries = _load_outbox(doc["id"])
     if not entries:
-        # 可能上次已经全部写完但状态没来得及更新，直接做就绪判断
-        if _count_not_done(doc["id"]) == 0:
-            _mark_document_ready(task_id, doc["id"])
+        # outbox 为空有两种可能：
+        # 1. 确实全部写完，只是状态没更新，直接做就绪判断；
+        # 2. 数据来自 B6 之前，根本没有 outbox 记录，必须重新向量化，
+        #    否则会把「没有索引」的文档误置为 indexed。
+        if _count_unindexed_chunks(doc["id"]) > 0:
+            raise IndexSyncError("缺少 outbox 记录，需要重新向量化后再索引")
+        _mark_document_ready(task_id, doc["id"])
         return 0
 
     milvus_entries = [entry for entry in entries if entry["target"] == "milvus"]

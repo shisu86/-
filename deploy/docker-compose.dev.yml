@@ -91,7 +91,8 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      # 开发机内存紧张，堆内存降到 512MB；生产按数据量调大
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
     ports:
       - "9201:9200"
     volumes:

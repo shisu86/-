@@ -9,6 +9,7 @@ def _doc(title: str = "专项资金管理办法") -> dict:
         "title": title,
         "dept_id": "dept_A",
         "security_level": 2,
+        "doc_type": "docx",
     }
 
 
@@ -28,6 +29,7 @@ def test_milvus_row_carries_permission_fields_and_vector():
     assert row["doc_id"] == "doc-1"
     assert row["dept_id"] == "dept_A"
     assert row["security_level"] == 2
+    assert row["doc_type"] == "docx"
     assert row["status"] == "indexed"
     assert row["embedding"] == [0.1, 0.2, 0.3]
 
