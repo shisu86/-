@@ -158,13 +158,16 @@ async def upload_document(
     _ensure_dept(user, dept_id)
     _ensure_level(user, security_level)
 
+    # request_id 是幂等键：同一次请求因超时重发时，第二次直接 409，
+    # 防止同一个文件建出两条任务
     pool = _get_pool()
     if await pool.fetchval("SELECT 1 FROM ingest_task WHERE request_id = $1", request_id):
         raise AppError(409, "ERR_DUPLICATE", "request_id 已使用")
 
     path, md5, size = await _save_upload(file)
 
-    # 同部门同内容且已索引：直接返回已有文档
+    # MD5 是文件内容指纹：内容完全相同（哪怕文件名不同）就视为同一份文件。
+    # 同部门已入库的直接返回已有文档，应答里 dedup=True 表示「去重命中」
     existing = await pool.fetchrow(
         """SELECT id, task_id FROM document
             WHERE md5 = $1 AND dept_id = $2 AND index_status = 'indexed'""",
@@ -186,7 +189,8 @@ async def upload_document(
             dedup=True,
         )
 
-    # 相同内容正在处理中：复用已有任务，避免同一文件被重复解析
+    # 相同内容正在处理中（在途，inflight）：复用已有任务，
+    # 避免同一文件被重复解析、重复写库；此时 doc_id 还是空，等 Worker 完成
     inflight = await pool.fetchrow(
         """SELECT id FROM ingest_task
             WHERE file_md5 = $1 AND dept_id = $2

@@ -5,6 +5,12 @@
 - pdf 用 PyMuPDF，逐页判断文字层，扫描页渲染成图交给 PaddleOCR；
 - xlsx 用 openpyxl，逐行拼成文本，并保留工作表名作为出处。
 
+术语说明：
+- 文字层：PDF 里本身就存的文本数据，可以直接复制、搜索；
+- 扫描件：整页是图片、没有文字层的 PDF，必须用 OCR 识别；
+- OCR（Optical Character Recognition，光学字符识别）：把图片里的文字
+  识别成可编辑文本，本项目用 PaddleOCR 实现。
+
 解析结果统一为带页码的段落列表（Segment），由切片模块决定如何分块。
 OCR 是可选能力：未安装 PaddleOCR 时文字版 PDF 照常解析，
 整份扫描件会抛 ParseError，由任务层转死信并给出明确提示。
@@ -30,7 +36,11 @@ class ParseError(Exception):
 
 @dataclass(frozen=True)
 class Segment:
-    """一个文本段落；page_no 为所在页，docx/xlsx 无页码时为 None。"""
+    """一个文本段落。
+
+    page_no：所在页码，从 1 开始。PDF 能给出真实页码，
+    docx / xlsx 没有固定分页概念，统一为 None。
+    """
 
     text: str
     page_no: int | None = None
@@ -38,7 +48,13 @@ class Segment:
 
 @dataclass
 class ParsedDocument:
-    """解析结果。engine 与 docs/06 数据字典一致：text / paddleocr。"""
+    """一份文件的解析结果。
+
+    engine：实际解析方式，取值与 docs/06 数据字典一致：
+    - text：直接抽取文字层；
+    - paddleocr：扫描页经过了 OCR 识别。
+    page_count：PDF 为页数，xlsx 为工作表数量（数据字典约定「页数/表数」）。
+    """
 
     segments: list[Segment] = field(default_factory=list)
     engine: str = "text"
@@ -48,7 +64,7 @@ class ParsedDocument:
 
     @property
     def texts(self) -> list[str]:
-        """便于测试与标题提取的纯文本视图。"""
+        """纯文本视图，便于测试与提取标题。"""
         return [segment.text for segment in self.segments]
 
 
@@ -93,7 +109,10 @@ def _parse_docx(path: Path) -> list[str]:
 # ---------------------------------------------------------------- pdf
 
 def _parse_pdf(path: Path) -> ParsedDocument:
-    """逐页抽取文字；文字过少的页按扫描页处理，渲染后走 OCR。"""
+    """逐页抽取文字；文字过少的页按扫描页处理，渲染成图片后走 OCR。
+
+    逐页处理而不是整份判断，是为了支持「前几页文字、后几页扫描」的混合文档。
+    """
     try:
         import pymupdf
     except ImportError as exc:
@@ -111,13 +130,16 @@ def _parse_pdf(path: Path) -> ParsedDocument:
     try:
         page_count = doc.page_count
         for page_no, page in enumerate(doc, start=1):
+            # get_text("text") 只读文字层，不会触发 OCR，速度快
             text = _normalize(page.get_text("text"))
-            # 文字层过少：视为扫描页，尝试 OCR；OCR 不可用时保留原有文字
+            # 有效字符少于阈值：多半是扫描页（图片），尝试 OCR；
+            # OCR 不可用时保留原有文字，避免整页丢失
             if _char_count(text) < settings.pdf_min_text_chars_per_page:
                 ocr_text = _ocr_scanned_page(page)
                 if ocr_text:
                     text = ocr_text
                     used_ocr = True
+            # 一行一个段落，空行丢弃
             lines = [line.strip() for line in text.splitlines() if line.strip()]
             if lines:
                 segments.extend(Segment(line, page_no) for line in lines)
@@ -147,7 +169,11 @@ def _parse_pdf(path: Path) -> ParsedDocument:
 
 
 def _ocr_scanned_page(page) -> str:
-    """把一页 PDF 渲染成图片后 OCR。失败返回空串，不中断整份文档。"""
+    """把一页 PDF 渲染成图片后 OCR。失败返回空串，不中断整份文档。
+
+    DPI（每英寸点数）越高图片越清晰、识别越准，但耗时和内存也越大；
+    默认 200 是清晰度与速度的折中。
+    """
     if not settings.ocr_enabled or not ocr.is_available():
         return ""
     try:
@@ -164,7 +190,11 @@ def _ocr_scanned_page(page) -> str:
 # ---------------------------------------------------------------- xlsx
 
 def _parse_xlsx(path: Path) -> ParsedDocument:
-    """每个工作表先输出表名，再逐行拼接非空单元格。"""
+    """每个工作表（sheet）先输出表名，再逐行拼接非空单元格。
+
+    read_only：只读模式，不把整个表格载入内存，适合大文件；
+    data_only：单元格存公式时取计算后的值，而不是 "=SUM(...)" 公式文本。
+    """
     try:
         from openpyxl import load_workbook
     except ImportError as exc:

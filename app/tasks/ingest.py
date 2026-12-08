@@ -7,7 +7,13 @@ B3 边界：
 - document.index_status 暂置 indexed 仍是过渡约定，B6 改为
   「Milvus/ES 双索引就绪」后才置 indexed。
 
+术语说明：
+- 幂等：同一个任务消息重复投递时，只处理一次，不会产生重复文档；
+- 死信（dead）：重试超过上限仍失败的终态，不再自动重试，等人工排查；
+- 指数退避：重试间隔按 5s、10s、20s……成倍拉长，避免故障时反复冲击依赖。
+
 状态迁移一律条件更新（带旧状态校验），重复消息直接跳过，保证幂等。
+状态流转：pending（已建任务）→ parsing（解析中）→ success / failed / dead。
 """
 import logging
 import uuid
@@ -25,7 +31,12 @@ logger = logging.getLogger("app.tasks.ingest")
 
 
 def _claim(task_id: str) -> dict | None:
-    """领取任务：pending/failed → parsing。返回 None 表示已被领取或已终态。"""
+    """领取任务：pending/failed → parsing。返回 None 表示已被领取或已终态。
+
+    「条件更新」把状态判断放进 WHERE：两个 Worker 同时收到同一条消息时，
+    只有第一个能把状态改成 parsing 并拿到行，第二个更新 0 行后直接跳过，
+    这就是幂等的实现方式。
+    """
     with get_sync_conn(dict_row) as conn:
         return conn.execute(
             """UPDATE ingest_task
@@ -45,7 +56,11 @@ def _save_result(
     engine: str,
     page_count: int | None,
 ) -> str:
-    """在同一个事务里写 document 与切片，并置任务成功。返回 doc_id。"""
+    """在同一个事务里写 document 与切片，并置任务成功。返回 doc_id。
+
+    事务保证：文档元数据、切片、任务状态要么全部写入，要么全部回滚，
+    不会出现「有文档没切片」或「切片有但任务还是 parsing」的中间态。
+    """
     with get_sync_conn(dict_row) as conn:
         with conn.transaction():
             doc_id = conn.execute(
@@ -88,6 +103,7 @@ def _save_result(
 
 
 def _mark_dead(task_id: str, error: str) -> None:
+    """置为死信：不可恢复的错误（文件损坏、格式不支持、扫描件缺 OCR）。"""
     with get_sync_conn() as conn:
         conn.execute(
             """UPDATE ingest_task
@@ -98,8 +114,9 @@ def _mark_dead(task_id: str, error: str) -> None:
 
 
 def _mark_failure(task_id: str, error: str) -> int | None:
-    """记录一次可重试失败。
+    """记录一次可重试失败（临时错误，如数据库抖动、OCR 进程崩溃）。
 
+    retry_count：已重试次数，达到 ingest_max_retries 时本次直接置 dead。
     返回新的 retry_count 表示还应重试；返回 None 表示已超上限并置为 dead。
     """
     with get_sync_conn(dict_row) as conn:
@@ -132,7 +149,12 @@ def _mark_failure(task_id: str, error: str) -> int | None:
 
 @celery_app.task(bind=True, name="app.tasks.ingest.parse_document")
 def parse_document_task(self, task_id: str) -> None:
-    """解析文档并入库。消息体只有 task_id。"""
+    """解析文档并入库。
+
+    bind=True 让任务能通过 self.retry 重新投递自己；
+    消息体只传 task_id，文件路径、科室、密级都从数据库读取，
+    避免消息体过大，也保证重试时拿到的是最新数据。
+    """
     token = trace_id_ctx.set(
         (self.request.headers or {}).get("trace_id") or uuid.uuid4().hex
     )

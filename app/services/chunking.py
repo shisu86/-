@@ -14,7 +14,9 @@ from dataclasses import dataclass
 
 from .parse import Segment
 
+# 单块字数上限：检索时一个块要能完整表达一个语义单元，又不至于过长稀释相关性
 MAX_CHARS = 800
+# 尾块最小字数：太短单独成块会变成「零碎切片」，检索命中后参考价值低
 MIN_TAIL_CHARS = 120
 
 # 句末标点：优先在这些位置断开长段落
@@ -23,14 +25,22 @@ _SENTENCE_END = re.compile(r"(?<=[。！？；!?;])")
 
 @dataclass(frozen=True)
 class Chunk:
-    """一个切片；page_no 取切片起始段落所在页，跨页时记起始页。"""
+    """一个切片（检索与引用的最小单位）。
+
+    page_no：切片起始段落所在页；一个切片跨页时只记起始页，
+    用于检索结果展示「第几页」和历史切片回溯。
+    """
 
     text: str
     page_no: int | None = None
 
 
 def chunk_segments(segments: list[Segment]) -> list[Chunk]:
-    """把带页码的段落聚合成切片。"""
+    """把带页码的段落聚合成切片。
+
+    做法：逐段往缓冲区里拼，超过上限就落块；
+    切块只在段落边界发生，保证句子不被从中间截断。
+    """
     chunks: list[Chunk] = []
     buffer = ""
     buffer_page: int | None = None
@@ -61,7 +71,11 @@ def chunk_segments(segments: list[Segment]) -> list[Chunk]:
 
 
 def chunk_paragraphs(paragraphs: list[str]) -> list[str]:
-    """无页码场景的兼容接口，返回纯文本切片。"""
+    """无页码场景的兼容接口，返回纯文本切片。
+
+    docx 等没有页码的格式、以及旧代码仍可直接用；内部复用 chunk_segments，
+    保证两种入口的切块规则完全一致。
+    """
     return [chunk.text for chunk in chunk_segments([Segment(text) for text in paragraphs])]
 
 

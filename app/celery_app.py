@@ -1,5 +1,14 @@
 """Celery 应用：Broker/Backend 走 Redis，队列按职责隔离。
 
+术语说明：
+- Celery：Python 分布式任务队列，把耗时工作（解析、向量化）从接口里拆出去；
+- Broker（消息中间件）：存放待处理任务消息的地方，这里是 Redis；
+- Backend（结果后端）：存放任务执行结果的地方，这里用 Redis 的另一个 db；
+- 队列（queue）：按职责把任务分流，OCR/解析是 CPU 密集、向量化是 GPU 密集，
+  分开排队可以分别扩缩容，互不阻塞；
+- acks_late（完成才确认）：任务执行完才向 Broker 确认；Worker 中途被杀，
+  消息会自动回到队列重投，避免「消息已确认但任务没做完」的丢失。
+
 约定：
 - 消息体只传 ID；大文本与向量放 PostgreSQL，不放进队列。
 - 任务采用「完成才确认」语义（acks_late），Worker 被杀后消息回队列重投。
@@ -39,10 +48,14 @@ celery_app.conf.update(
     # 完成才确认：Worker 异常退出时消息回到队列，避免任务丢失
     task_acks_late=True,
     task_reject_on_worker_lost=True,
+    # 每个 Worker 只预取 1 条：解析是长任务，预取多了会让其他 Worker 空等，
+    # 也会让「任务排队位置」失真
     worker_prefetch_multiplier=1,
     task_default_queue=QUEUE_PARSE,
     task_queues=tuple(Queue(name, routing_key=name) for name in ALL_QUEUES),
+    # 当前只有入库解析任务，统一投到 ingest.parse；B4/B6 再按职责分流
     task_routes={"app.tasks.ingest.*": {"queue": QUEUE_PARSE}},
+    # 软超时：先抛异常，任务还有机会做清理；硬超时：直接杀进程
     task_soft_time_limit=settings.ingest_task_soft_time_limit,
     task_time_limit=settings.ingest_task_time_limit,
     broker_connection_retry_on_startup=True,

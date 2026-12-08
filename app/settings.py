@@ -46,13 +46,18 @@ class Settings(BaseSettings):
     max_upload_size: int = 200 * 1024 * 1024
 
     # 文档解析
-    # PDF 单页有效字符少于此值时视为扫描页，渲染后走 OCR
+    # PDF 单页有效字符（不计空白）少于此值时视为扫描页，渲染成图片后走 OCR。
+    # 调大：更多页面走 OCR，慢但能识别「少量文字 + 图片」的页；
+    # 调小：更多页面按文字层处理，快但可能漏掉图片里的文字。
     pdf_min_text_chars_per_page: int = 30
-    # OCR 未安装时关闭该开关也不会改变结果，这里用于临时停用 OCR 排查问题
+    # OCR 总开关。未安装 PaddleOCR 时开不开结果都一样（只能走文字层）
     ocr_enabled: bool = True
+    # 识别语言：ch 表示中文（同时支持中英文混排）
     ocr_lang: str = "ch"
-    # 内网离线模型目录；留空则使用 PaddleOCR 默认缓存位置
+    # 内网离线模型目录；留空则使用 PaddleOCR 默认缓存位置。
+    # 内网无法联网下载模型，正式部署必须指向本地目录
     ocr_model_dir: str = ""
+    # 扫描页渲染 DPI（每英寸点数）：越高越清晰、越慢；200 是清晰度与速度的折中
     ocr_render_dpi: int = 200
 
     # 开发期前端跨域直连；生产由 Nginx 同源托管时置空
