@@ -78,6 +78,17 @@ class Settings(BaseSettings):
     retrieval_top_k_kw: int = 40
     retrieval_rrf_k: int = 60
     retrieval_cooldown_seconds: int = 60
+    # LLM：内网 vLLM 的 OpenAI 兼容接口，例如 http://127.0.0.1:8001/v1
+    llm_base_url: str = ""
+    llm_model: str = "qwen2.5-7b-instruct"
+    # 内网通常不需要鉴权；需要时填入
+    llm_api_key: str = ""
+    # 单次生成超时（秒）；流式场景下是「无数据」的最长等待
+    llm_timeout: int = 120
+    # 公文场景要稳定、少发挥，温度调低
+    llm_temperature: float = 0.2
+    llm_max_tokens: int = 1024
+
     # 向量召回的最低余弦相似度：低于该值的切片视为不相关，避免「总能返回一屏」。
     # 短文本相似度普遍偏高，0.6 是当前测试语料下的经验值，接入真实语料后需再校准。
     retrieval_min_vector_score: float = 0.6

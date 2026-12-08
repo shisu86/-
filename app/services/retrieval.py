@@ -182,6 +182,8 @@ async def _backfill(pool: asyncpg.Pool, fused: list[dict]) -> list[dict]:
                 "seq": row["seq"],
                 "page_no": row["page_no"],
                 "snippet": _make_snippet(row["content"]),
+                # 完整原文供问答拼 prompt 使用；接口响应模型会忽略该字段
+                "content": row["content"],
                 "dept_id": row["dept_id"],
                 "security_level": row["security_level"],
                 "score": round(float(item["score"]), 4),
@@ -263,6 +265,7 @@ async def _pg_search(
             "seq": row["seq"],
             "page_no": row["page_no"],
             "snippet": _make_snippet(row["content"]),
+            "content": row["content"],
             "dept_id": row["dept_id"],
             "security_level": row["security_level"],
             "score": round(float(row["score"]), 4),

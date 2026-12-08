@@ -14,8 +14,9 @@
 - M3 阶段 B4：切片批量向量化（BGE-M3，1024 维），向量写入索引 outbox，支持本地模型与 vLLM 接口
 - M3 阶段 B6：outbox 消费、Milvus/ES 双索引写入、回填索引 ID、全部就绪才置 indexed
 - M3 阶段 C：权限感知检索（向量 + BM25 + RRF 融合，权限过滤下推，PG 降级与冷却）
+- M3 阶段 D：知识问答 SSE 流式接口，引用编号、心跳保活、断线取消、审计留痕
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：D 知识问答（SSE 流式）
+- 下一阶段：E 公文起草（LangGraph），或接入 LLM 后联调问答
 
 ## 开发环境
 
@@ -108,6 +109,15 @@ curl -X POST http://127.0.0.1:8010/v1/kb/search \
   -H "Authorization: Bearer <clerk-token>" \
   -H "Content-Type: application/json" \
   -d '{"query":"专项资金"}'
+```
+
+知识问答（SSE，需要配置 `LLM_BASE_URL`）：
+
+```bash
+curl -N -X POST http://127.0.0.1:8010/v1/qa/stream \
+  -H "Authorization: Bearer <clerk-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"专项资金怎么使用"}'
 ```
 
 任务状态查询：

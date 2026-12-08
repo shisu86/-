@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import audit, db, redis_client
 from .api.health import router as health_router
 from .api.kb import router as kb_router
+from .api.qa import router as qa_router
 from .errors import AppError, app_error_handler, unhandled_error_handler
 from .logging import setup_logging, trace_id_ctx
 from .settings import settings
@@ -66,3 +67,4 @@ async def trace_middleware(request: Request, call_next):
 
 app.include_router(health_router)
 app.include_router(kb_router)
+app.include_router(qa_router)
