@@ -74,6 +74,8 @@ export interface NavGroup {
 export interface Source {
   n: string
   t: string
+  /** 真实文档 ID，用于跳转详情；mock 数据没有该字段。 */
+  docId?: string
 }
 
 export interface QaMessage {

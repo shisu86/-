@@ -127,11 +127,42 @@ export async function generateDraft(points: string, docType: string): Promise<st
   return SAMPLE_DRAFT
 }
 
-/** 格式校验：硬性规则 + 语义建议，只返回问题清单，不改动原文。 */
+interface BackendReviewIssue {
+  rule_id: string | null
+  level: string
+  location: string
+  message: string
+}
+
+/**
+ * 格式校验：真实接口优先，后端不可用时回退 mock。
+ * 后端的 hard_issues / suggestions 统一映射成页面的 ReviewIssue。
+ */
 export async function validateText(text: string): Promise<ReviewIssue[]> {
-  void text
-  await delay(220)
-  return REVIEW_ISSUES.map((i) => ({ ...i }))
+  try {
+    const body = await request<{
+      hard_issues: BackendReviewIssue[]
+      suggestions: BackendReviewIssue[]
+    }>('/v1/review/check', {
+      method: 'POST',
+      body: JSON.stringify({ content: text }),
+    })
+
+    const toIssue = (item: BackendReviewIssue, type: 'err' | 'warn'): ReviewIssue => ({
+      type: item.level === 'error' ? 'err' : type,
+      rule: item.rule_id ?? '规则',
+      loc: item.location,
+      msg: item.message,
+    })
+
+    return [
+      ...body.hard_issues.map((item) => toIssue(item, 'err')),
+      ...body.suggestions.map((item) => toIssue(item, 'warn')),
+    ]
+  } catch {
+    await delay(120)
+    return REVIEW_ISSUES.map((i) => ({ ...i }))
+  }
 }
 
 /** 下线文档：下线后不再进入检索结果，操作需留审计。 */

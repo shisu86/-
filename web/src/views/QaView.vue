@@ -13,13 +13,16 @@
           <div class="m-avatar">{{ message.who === 'ai' ? '政' : user.short }}</div>
           <div class="bubble">
             <div class="msg-body" :class="{ typing: message.typing }">{{ message.text }}</div>
+            <div v-if="message.degraded" class="tag" style="margin-top:8px">
+              检索降级：结果可能不完整
+            </div>
             <div v-if="message.sources?.length" class="sources">
               <div class="s-label">引用来源</div>
               <div
                 v-for="(source, sourceIndex) in message.sources"
                 :key="source.n"
                 class="source-link"
-                @click="openDoc(source.n)"
+                @click="openDoc(source)"
               >
                 <span class="num">{{ sourceIndex + 1 }}</span>
                 <span>{{ source.t }}</span>
@@ -37,6 +40,7 @@
           placeholder="请输入问题，例如：专项资金的使用范围有哪些？"
           @keydown.enter.exact.prevent="send"
         ></textarea>
+        <button v-if="busy" class="btn btn-ghost" @click="stop">停止</button>
         <button class="btn btn-primary" :disabled="busy" @click="send">发送</button>
       </div>
     </div>
@@ -47,18 +51,19 @@
 /**
  * 知识问答。
  *
- * 回答用定时器逐字显示，模拟 SSE 流式输出；组件卸载时统一清理定时器，
- * 否则切页后仍会修改已卸载组件的状态。降级模式下回答必须提示结果不完整。
+ * 走真实 SSE 流式接口，逐段追加文本；后端不可用时回退 mock，保证页面可用。
+ * 组件卸载时中断在途请求，避免切页后继续写入已卸载组件。
  */
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { askQuestion } from '../api'
+import { streamQa } from '../api/stream'
 import { QA_SEED } from '../mock/data'
 import { auth } from '../stores/auth'
-import { toast, ui } from '../stores/ui'
-import type { QaMessage } from '../types'
+import { toast } from '../stores/ui'
+import type { QaMessage, Source } from '../types'
 
-type ChatMessage = QaMessage & { typing?: boolean }
+type ChatMessage = QaMessage & { typing?: boolean; degraded?: boolean }
 
 const router = useRouter()
 const user = computed(() => auth.user!)
@@ -68,7 +73,7 @@ const chatEl = ref<HTMLElement | null>(null)
 const messages = ref<ChatMessage[]>(
   QA_SEED.map((m) => ({ ...m, sources: m.sources ? m.sources.map((s) => ({ ...s })) : undefined })),
 )
-const timers: number[] = []
+const controller = ref<AbortController | null>(null)
 
 function scrollToBottom() {
   nextTick(() => {
@@ -90,29 +95,55 @@ async function send() {
   busy.value = true
   scrollToBottom()
 
-  const result = await askQuestion(question, ui.degraded)
+  const abort = new AbortController()
+  controller.value = abort
   const message = messages.value[aiIndex]
-  let cursor = 0
-  const timer = window.setInterval(() => {
-    cursor += 1
-    message.text = result.answer.slice(0, cursor)
-    scrollToBottom()
-    if (cursor >= result.answer.length) {
-      window.clearInterval(timer)
-      message.typing = false
+
+  try {
+    await streamQa(
+      question,
+      (event) => {
+        if (event.event === 'meta') {
+          message.sources = event.data.sources.map((source) => ({
+            n: String(source.n),
+            t: source.title,
+            docId: source.doc_id,
+          }))
+          message.degraded = event.data.degraded
+        } else if (event.event === 'delta') {
+          message.text += event.data.text
+          scrollToBottom()
+        } else if (event.event === 'error') {
+          message.text = event.data.message
+        } else if (event.event === 'done') {
+          message.typing = false
+        }
+      },
+      abort.signal,
+    )
+  } catch {
+    if (!abort.signal.aborted) {
+      // 后端不可用：回退 mock，页面仍可演示
+      const result = await askQuestion(question, false)
+      message.text = result.answer
       message.sources = result.sources
-      busy.value = false
-      scrollToBottom()
     }
-  }, 18)
-  timers.push(timer)
+  } finally {
+    message.typing = false
+    busy.value = false
+    controller.value = null
+    scrollToBottom()
+  }
 }
 
-function openDoc(id: string) {
-  router.push({ path: `/doc/${id}`, query: { from: 'qa' } })
+function stop() {
+  controller.value?.abort()
 }
 
-onBeforeUnmount(() => {
-  timers.forEach((t) => window.clearInterval(t))
-})
+function openDoc(source: Source) {
+  if (!source.docId) return
+  router.push({ path: `/doc/${source.docId}`, query: { from: 'qa' } })
+}
+
+onBeforeUnmount(() => controller.value?.abort())
 </script>
