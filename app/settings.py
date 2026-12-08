@@ -68,8 +68,9 @@ class Settings(BaseSettings):
     # Elasticsearch 关键词索引
     es_url: str = "http://localhost:9201"
     es_index: str = "govdoc_chunks"
-    # 中文分词器：开发机未装 IK 插件时用 standard；生产建议 ik_max_word
-    es_analyzer: str = "standard"
+    # 中文分词器：ik_max_word 按词切（需 ES 镜像带 IK 插件，见 deploy/elasticsearch）；
+    # 没有插件的环境用 standard（按单字切，召回噪声大，仅作回退）
+    es_analyzer: str = "ik_max_word"
     # 是否启用双索引：关闭后向量化完成即置 success，不写 Milvus/ES
     index_enabled: bool = True
 

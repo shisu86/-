@@ -62,6 +62,11 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 > 对账每 10 分钟执行一次：修复「已索引但缺索引 ID」的文档、重投到期的 outbox，
 > 并把死信数量写入告警日志。间隔由 `RECONCILE_INTERVAL_SECONDS` 配置。
 
+> Elasticsearch 使用 `deploy/elasticsearch/Dockerfile` 构建的镜像，已内置 IK 中文分词
+> （`ES_ANALYZER=ik_max_word`）。若换成不带 IK 的官方镜像，索引创建会失败，
+> 需要把 `ES_ANALYZER` 改回 `standard`；切换分词器后用
+> `python scripts/reindex_es.py --recreate` 全量重建索引。
+
 > 向量化默认用本地 BGE-M3（`EMBEDDING_PROVIDER=local`），模型目录由
 > `EMBEDDING_MODEL_PATH` 指定，例如 `D:/vibecoding/models/bge-m3`。
 > 生产环境可改为 `http`，通过 `EMBEDDING_BASE_URL` 调用内网 vLLM 的

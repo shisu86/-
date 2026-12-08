@@ -86,7 +86,13 @@ services:
   # ---------------------------------------------------------------- Elasticsearch
   # 开发机单节点、关闭安全认证；生产按内网规范开启认证
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    # 自建镜像：在官方镜像上装 IK 中文分词插件，见 deploy/elasticsearch/Dockerfile
+    build:
+      context: ./elasticsearch
+      args:
+        ES_VERSION: 8.15.0
+        IK_VERSION: 8.15.0
+    image: govdoc/elasticsearch-ik:8.15.0
     container_name: govdoc-es
     environment:
       discovery.type: single-node
