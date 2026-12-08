@@ -1,19 +1,16 @@
-"""入库异步任务：解析、切片、写 PostgreSQL。
+"""入库解析任务：解析、切片、写 PostgreSQL，然后投递向量化任务。
 
-B3 边界：
-- 支持 docx / pdf / xlsx；扫描页在解析层走 OCR（未安装时降级或明确失败）；
-- 写入切片起始页码、文档页数与实际解析方式；
-- embedding / indexing 两个状态在 B4（向量化）、B6（双索引）接入时插入；
-- document.index_status 暂置 indexed 仍是过渡约定，B6 改为
-  「Milvus/ES 双索引就绪」后才置 indexed。
+状态流转（docs/04）：
+    pending（已建任务）→ parsing（解析中）→ embedding（向量化中）→ success
+启用向量化时，本任务只负责到 embedding，后续由 app.tasks.embed 接手；
+关闭向量化（EMBEDDING_ENABLED=false）时，解析完成直接置 success。
 
 术语说明：
-- 幂等：同一个任务消息重复投递时，只处理一次，不会产生重复文档；
+- 幂等：同一条消息重复投递时只处理一次，不产生重复文档或切片；
 - 死信（dead）：重试超过上限仍失败的终态，不再自动重试，等人工排查；
 - 指数退避：重试间隔按 5s、10s、20s……成倍拉长，避免故障时反复冲击依赖。
 
-状态迁移一律条件更新（带旧状态校验），重复消息直接跳过，保证幂等。
-状态流转：pending（已建任务）→ parsing（解析中）→ success / failed / dead。
+状态迁移一律走 app.tasks.state 的条件更新，保证幂等。
 """
 import logging
 import uuid
@@ -21,130 +18,94 @@ from pathlib import Path
 
 from psycopg.rows import dict_row
 
-from ..celery_app import QUEUE_PARSE, celery_app
+from ..celery_app import QUEUE_EMBED, celery_app
 from ..db_sync import get_sync_conn
 from ..logging import trace_id_ctx
 from ..services import chunking, parse
 from ..settings import settings
+from . import state
+from .embed import embed_document_task
 
 logger = logging.getLogger("app.tasks.ingest")
 
 
-def _claim(task_id: str) -> dict | None:
-    """领取任务：pending/failed → parsing。返回 None 表示已被领取或已终态。
-
-    「条件更新」把状态判断放进 WHERE：两个 Worker 同时收到同一条消息时，
-    只有第一个能把状态改成 parsing 并拿到行，第二个更新 0 行后直接跳过，
-    这就是幂等的实现方式。
-    """
-    with get_sync_conn(dict_row) as conn:
-        return conn.execute(
-            """UPDATE ingest_task
-                  SET status = 'parsing',
-                      started_at = COALESCE(started_at, now())
-                WHERE id = %s AND status IN ('pending', 'failed')
-            RETURNING id, file_path, original_name, dept_id, security_level, uploader_id""",
-            (task_id,),
-        ).fetchone()
-
-
 def _save_result(
     task_id: str,
-    row: dict,
     chunks: list[chunking.Chunk],
     title: str,
     engine: str,
     page_count: int | None,
+    next_status: str,
 ) -> str:
-    """在同一个事务里写 document 与切片，并置任务成功。返回 doc_id。
+    """在同一个事务里写 document 与切片，并把任务推进到下一状态。
 
-    事务保证：文档元数据、切片、任务状态要么全部写入，要么全部回滚，
-    不会出现「有文档没切片」或「切片有但任务还是 parsing」的中间态。
+    事务保证：文档元数据、切片、任务状态要么全部写入，要么全部回滚。
+    幂等：投递向量化失败重试时会再次执行到这里，若文档已存在则直接复用，
+    不重复插入切片（同一事务里写过就一定完整，不会只写一半）。
     """
     with get_sync_conn(dict_row) as conn:
         with conn.transaction():
-            doc_id = conn.execute(
-                """INSERT INTO document
-                       (task_id, md5, title, dept_id, security_level, doc_type,
-                        source_path, page_count, chunk_count, index_status, created_by)
-                   SELECT id, file_md5, %s, dept_id, security_level,
-                          lower(split_part(file_path, '.', -1)), file_path, %s, %s,
-                          'indexed', uploader_id
-                     FROM ingest_task
-                    WHERE id = %s
-                RETURNING id""",
-                (title, page_count, len(chunks), task_id),
-            ).fetchone()["id"]
+            existing = conn.execute(
+                """SELECT d.id
+                     FROM document d
+                     JOIN ingest_task t ON t.id = %s
+                    WHERE d.md5 = t.file_md5 AND d.dept_id = t.dept_id""",
+                (task_id,),
+            ).fetchone()
 
-            with conn.cursor() as cur:
-                cur.executemany(
-                    """INSERT INTO doc_chunk (document_id, seq, content, token_count, page_no)
-                       VALUES (%s, %s, %s, %s, %s)""",
-                    [
-                        (
-                            doc_id,
-                            index,
-                            chunk.text,
-                            chunking.estimate_tokens(chunk.text),
-                            chunk.page_no,
-                        )
-                        for index, chunk in enumerate(chunks, start=1)
-                    ],
-                )
+            if existing:
+                doc_id = existing["id"]
+            else:
+                # 还要走向量化/索引时置 indexing，全链路关闭时才直接 indexed
+                doc_status = "indexed" if next_status == "success" else "indexing"
+                doc_id = conn.execute(
+                    """INSERT INTO document
+                           (task_id, md5, title, dept_id, security_level, doc_type,
+                            source_path, page_count, chunk_count, index_status, created_by)
+                       SELECT id, file_md5, %s, dept_id, security_level,
+                              lower(split_part(file_path, '.', -1)), file_path, %s, %s,
+                              %s, uploader_id
+                         FROM ingest_task
+                        WHERE id = %s
+                    RETURNING id""",
+                    (title, page_count, len(chunks), doc_status, task_id),
+                ).fetchone()["id"]
 
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        """INSERT INTO doc_chunk
+                               (document_id, seq, content, token_count, page_no)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        [
+                            (
+                                doc_id,
+                                index,
+                                chunk.text,
+                                chunking.estimate_tokens(chunk.text),
+                                chunk.page_no,
+                            )
+                            for index, chunk in enumerate(chunks, start=1)
+                        ],
+                    )
+
+            # 进入 embedding 时任务还没结束，finished_at 必须留空
             conn.execute(
                 """UPDATE ingest_task
-                      SET status = 'success', parser_engine = %s,
-                          error_msg = NULL, finished_at = now()
+                      SET status = %s, parser_engine = %s, error_msg = NULL,
+                          finished_at = CASE WHEN %s = 'success' THEN now() ELSE NULL END
                     WHERE id = %s""",
-                (engine, task_id),
+                (next_status, engine, next_status, task_id),
             )
     return str(doc_id)
 
 
-def _mark_dead(task_id: str, error: str) -> None:
-    """置为死信：不可恢复的错误（文件损坏、格式不支持、扫描件缺 OCR）。"""
-    with get_sync_conn() as conn:
-        conn.execute(
-            """UPDATE ingest_task
-                  SET status = 'dead', error_msg = %s, finished_at = now()
-                WHERE id = %s""",
-            (error, task_id),
-        )
-
-
-def _mark_failure(task_id: str, error: str) -> int | None:
-    """记录一次可重试失败（临时错误，如数据库抖动、OCR 进程崩溃）。
-
-    retry_count：已重试次数，达到 ingest_max_retries 时本次直接置 dead。
-    返回新的 retry_count 表示还应重试；返回 None 表示已超上限并置为 dead。
-    """
-    with get_sync_conn(dict_row) as conn:
-        row = conn.execute(
-            """UPDATE ingest_task
-                  SET retry_count = retry_count + 1,
-                      status = CASE
-                                 WHEN retry_count + 1 >= %s THEN 'dead'
-                                 ELSE 'failed'
-                               END,
-                      error_msg = %s,
-                      finished_at = CASE
-                                      WHEN retry_count + 1 >= %s THEN now()
-                                      ELSE NULL
-                                    END
-                WHERE id = %s
-            RETURNING retry_count, status""",
-            (
-                settings.ingest_max_retries,
-                error[:1000],
-                settings.ingest_max_retries,
-                task_id,
-            ),
-        ).fetchone()
-
-    if row is None or row["status"] == "dead":
-        return None
-    return int(row["retry_count"])
+def _dispatch_embed(task_id: str) -> None:
+    """投递向量化任务；消息体只有 task_id，并透传 trace_id 便于串联日志。"""
+    embed_document_task.apply_async(
+        args=[task_id],
+        queue=QUEUE_EMBED,
+        headers={"trace_id": trace_id_ctx.get() or ""},
+    )
 
 
 @celery_app.task(bind=True, name="app.tasks.ingest.parse_document")
@@ -159,7 +120,15 @@ def parse_document_task(self, task_id: str) -> None:
         (self.request.headers or {}).get("trace_id") or uuid.uuid4().hex
     )
     try:
-        row = _claim(task_id)
+        # 条件更新：只有 pending / failed 才能领取，重复消息会被跳过
+        row = state.claim(
+            task_id,
+            ("pending", "failed"),
+            "parsing",
+            returning=(
+                "id, file_path, original_name, dept_id, security_level, uploader_id"
+            ),
+        )
         if row is None:
             logger.info("任务不存在或已领取，跳过: %s", task_id)
             return
@@ -177,25 +146,44 @@ def parse_document_task(self, task_id: str) -> None:
                 if parsed.title_from_filename
                 else parse.guess_title(parsed.segments, file_title)
             )
+            next_status = "embedding" if settings.embedding_enabled else "success"
             doc_id = _save_result(
-                task_id, row, chunks, title, parsed.engine, parsed.page_count
+                task_id, chunks, title, parsed.engine, parsed.page_count, next_status
             )
         except parse.ParseError as exc:
             # 格式不支持 / 内容为空属于不可恢复错误，重试没有意义
             logger.warning("解析失败，置为 dead: %s (%s)", task_id, exc)
-            _mark_dead(task_id, str(exc))
+            state.mark_dead(task_id, str(exc))
             path.unlink(missing_ok=True)
             return
         except Exception as exc:
             # 临时错误：累计重试次数，指数退避后重新投递
             logger.exception("入库任务异常: %s", task_id)
-            retry_count = _mark_failure(task_id, str(exc))
+            retry_count = state.mark_failure(task_id, str(exc))
             if retry_count is None:
                 raise
             countdown = settings.ingest_retry_backoff * (2 ** (retry_count - 1))
             # 重试次数由 PostgreSQL 记录，这里不让 Celery 自行截断
             raise self.retry(exc=exc, countdown=countdown, max_retries=None)
 
-        logger.info("入库完成: task=%s doc=%s chunks=%d", task_id, doc_id, len(chunks))
+        # 切片已落库，接着交给向量化队列；投递失败要重试，否则任务会卡在 embedding
+        if settings.embedding_enabled:
+            try:
+                _dispatch_embed(task_id)
+            except Exception as exc:
+                logger.exception("投递向量化任务失败: %s", task_id)
+                retry_count = state.mark_failure(task_id, f"投递向量化任务失败: {exc}")
+                if retry_count is None:
+                    raise
+                countdown = settings.ingest_retry_backoff * (2 ** (retry_count - 1))
+                raise self.retry(exc=exc, countdown=countdown, max_retries=None)
+
+        logger.info(
+            "解析完成: task=%s doc=%s chunks=%d next=%s",
+            task_id,
+            doc_id,
+            len(chunks),
+            next_status,
+        )
     finally:
         trace_id_ctx.reset(token)

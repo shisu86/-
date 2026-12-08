@@ -1,5 +1,6 @@
 """Celery 配置与路由：确保队列划分和「完成才确认」语义不被误改。"""
-from app.celery_app import ALL_QUEUES, QUEUE_PARSE, celery_app
+from app.celery_app import ALL_QUEUES, QUEUE_EMBED, QUEUE_PARSE, celery_app
+from app.tasks.embed import embed_document_task
 from app.tasks.ingest import parse_document_task
 
 
@@ -17,6 +18,11 @@ def test_acks_late_without_prefetch_burst():
 def test_ingest_task_routed_to_parse_queue():
     route = celery_app.amqp.router.route({}, parse_document_task.name)
     assert route["queue"].name == QUEUE_PARSE
+
+
+def test_embed_task_routed_to_embed_queue():
+    route = celery_app.amqp.router.route({}, embed_document_task.name)
+    assert route["queue"].name == QUEUE_EMBED
 
 
 def test_task_limits_and_json_only():

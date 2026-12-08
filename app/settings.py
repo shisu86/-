@@ -45,6 +45,34 @@ class Settings(BaseSettings):
     upload_dir: str = "./data/uploads"
     max_upload_size: int = 200 * 1024 * 1024
 
+    # 向量化：local=本机 sentence-transformers 加载模型；http=内网 vLLM 的 OpenAI 兼容接口
+    embedding_provider: str = "local"
+    embedding_model_path: str = "D:/vibecoding/models/bge-m3"
+    # 本地推理设备：cpu / cuda（有可用 GPU 时可切到 cuda）
+    embedding_device: str = "cpu"
+    # http 模式的接口根地址，例如 http://127.0.0.1:8001/v1
+    embedding_base_url: str = ""
+    embedding_model: str = "BAAI/bge-m3"
+    # BGE-M3 输出维度，必须与 Milvus collection 定义一致
+    embedding_dim: int = 1024
+    # 每批送模型的文本条数：太大占内存，太小时批调用开销占比高
+    embedding_batch_size: int = 16
+    # http 模式单次请求超时（秒）
+    embedding_timeout: int = 60
+    # 是否启用向量化：关闭后解析完成即置 success，不投递向量化任务
+    embedding_enabled: bool = True
+
+    # Milvus 向量库
+    milvus_uri: str = "http://localhost:19530"
+    milvus_collection: str = "govdoc_chunks"
+    # Elasticsearch 关键词索引
+    es_url: str = "http://localhost:9201"
+    es_index: str = "govdoc_chunks"
+    # 中文分词器：开发机未装 IK 插件时用 standard；生产建议 ik_max_word
+    es_analyzer: str = "standard"
+    # 是否启用双索引：关闭后向量化完成即置 success，不写 Milvus/ES
+    index_enabled: bool = True
+
     # 文档解析
     # PDF 单页有效字符（不计空白）少于此值时视为扫描页，渲染成图片后走 OCR。
     # 调大：更多页面走 OCR，慢但能识别「少量文字 + 图片」的页；

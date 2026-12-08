@@ -53,11 +53,15 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_default_queue=QUEUE_PARSE,
     task_queues=tuple(Queue(name, routing_key=name) for name in ALL_QUEUES),
-    # 当前只有入库解析任务，统一投到 ingest.parse；B4/B6 再按职责分流
-    task_routes={"app.tasks.ingest.*": {"queue": QUEUE_PARSE}},
+    # 解析、向量化、索引按资源分队列：解析吃 CPU，向量化可能吃 GPU，索引吃网络 IO
+    task_routes={
+        "app.tasks.ingest.*": {"queue": QUEUE_PARSE},
+        "app.tasks.embed.*": {"queue": QUEUE_EMBED},
+        "app.tasks.index.*": {"queue": QUEUE_INDEX},
+    },
     # 软超时：先抛异常，任务还有机会做清理；硬超时：直接杀进程
     task_soft_time_limit=settings.ingest_task_soft_time_limit,
     task_time_limit=settings.ingest_task_time_limit,
     broker_connection_retry_on_startup=True,
-    include=["app.tasks.ingest"],
+    include=["app.tasks.ingest", "app.tasks.embed", "app.tasks.index"],
 )

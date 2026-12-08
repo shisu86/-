@@ -11,8 +11,10 @@
 - M3 阶段 B1：上传入库（docx 解析、切片、写库）、PG 关键词检索、文档详情与切片接口
 - M3 阶段 B2：Celery 队列划分、上传改异步建任务、Worker 解析入库、任务状态查询与重试/死信
 - M3 阶段 B3：解析支持 docx / pdf / xlsx，扫描页 OCR（PaddleOCR 可选依赖），切片保留页码
+- M3 阶段 B4：切片批量向量化（BGE-M3，1024 维），向量写入索引 outbox，支持本地模型与 vLLM 接口
+- M3 阶段 B6：outbox 消费、Milvus/ES 双索引写入、回填索引 ID、全部就绪才置 indexed
 - 前端：Vue 3 + Vite + TS（`web/`），上传、检索、详情已接真实接口，其余页面仍为 mock
-- 下一阶段：B4 向量化、B6 Milvus/ES 双索引
+- 下一阶段：C 权限感知检索（向量 + BM25 + RRF）
 
 ## 开发环境
 
@@ -23,9 +25,14 @@
 
 ```bash
 # 1. 依赖组件（不占用现有容器的端口）
+#    只做上传/解析时可先不启动 milvus 与 elasticsearch；
+#    Milvus 依赖 etcd + MinIO，首次启动较慢
 docker compose -f deploy/docker-compose.dev.yml up -d
+# 内存紧张时可以先只起基础组件
+# docker compose -f deploy/docker-compose.dev.yml up -d postgres redis
 
-# 2. 虚拟环境（需要扫描件 OCR 时追加 ocr：.[dev,ocr]）
+# 2. 虚拟环境
+#    扫描件 OCR 追加 ocr：.[dev,ocr]；本地向量化追加 local：.[dev,local]
 py -3.12 -m venv .venv
 .venv/Scripts/pip install -e ".[dev]"
 
@@ -35,9 +42,17 @@ docker exec -i govdoc-pg psql -U govdoc -d govdoc < sql/001_init.sql
 # 4. 启动服务（本机 8000 被占用，示例用 8010）
 .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
 
-# 5. 另开终端启动入库 Worker（Windows 开发环境用 solo 池）
+# 5. 另开终端启动 Worker（Windows 开发环境用 solo 池）
+#    解析、向量化、索引分三个队列，可以分开启动，开发机也可以一个进程同时消费
 .venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.parse -c 1 -l info --pool=solo
+.venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.embed -c 1 -l info --pool=solo
+.venv/Scripts/python -m celery -A app.celery_app worker -Q ingest.index -c 1 -l info --pool=solo
 ```
+
+> 向量化默认用本地 BGE-M3（`EMBEDDING_PROVIDER=local`），模型目录由
+> `EMBEDDING_MODEL_PATH` 指定，例如 `D:/vibecoding/models/bge-m3`。
+> 生产环境可改为 `http`，通过 `EMBEDDING_BASE_URL` 调用内网 vLLM 的
+> OpenAI 兼容接口。向量写入 `index_outbox`，等 B6 同步到 Milvus。
 
 > 上传接口只建任务并立即返回，解析由 Worker 异步完成；进度用
 > `GET /v1/kb/tasks/{task_id}` 查询。未启动 Worker 时任务会停在 `pending`。

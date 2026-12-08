@@ -19,6 +19,9 @@ dependencies = [
     # 文档解析：pdf 抽取与页面渲染、xlsx 读取
     "pymupdf>=1.24",
     "openpyxl>=3.1",
+    # 双索引：Milvus 向量库、Elasticsearch 关键词索引
+    "pymilvus>=2.4,<3",
+    "elasticsearch>=8.13,<9",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +33,10 @@ dev = [
 ocr = [
     "paddleocr>=2.7",
     "paddlepaddle>=2.6",
+]
+# 本地向量化：含 CPU 版 torch，体积大；生产走 vLLM HTTP 接口时不需要
+local = [
+    "sentence-transformers>=3.0",
 ]
 
 [build-system]
